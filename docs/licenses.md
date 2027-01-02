@@ -28,7 +28,7 @@
 - 沒有收對方的任何圖和音檔；貼圖是 meshmoor 的（軌道、碎石、護欄、車站在 `base/textures/railway/`，地磚在 `base/textures/paving/`，CC0）。
 - 不進 meshmoor（那裡是 CC0）。
 - `partmoor/rail/`：partmoor 的 `rail`（MIT），裡面有對方 `web/viewer.js` 的原樣片段。
-- `src/resources/landmarks/`（#1356、#1434）：關渡大橋、淡江大橋、圓山舊兒童樂園的摩天輪和旋轉木馬。同一個 commit，`tools/train/landmarks.py` 呼叫對方自己的 `scene_parser.py`、`renderer.py` 轉出來；形狀 MIT，平面位置 © OpenStreetMap contributors（ODbL）。一樣沒有收對方的圖：水泥用 meshmoor 的（CC0），其他是純色，木馬、星芒的輪廓是自己寫的。
+- `src/resources/landmarks/`（#1356、#1434、#1435）：關渡大橋、淡江大橋、圓山舊兒童樂園的摩天輪和旋轉木馬、臺北表演藝術中心、臺北市立美術館、花博三館（館名、館前雕塑、地面、樹不收，旗子只有素面）。同一個 commit，`tools/train/landmarks.py` 呼叫對方自己的 `scene_parser.py`、`renderer.py` 轉出來；形狀 MIT，平面位置 © OpenStreetMap contributors（ODbL）。一樣沒有收對方的圖：水泥、玻璃、浪板、金屬板、橘瓦用 meshmoor 的（CC0），其他是純色，木馬、星芒的輪廓是自己寫的。
 
 起站代號（網址 `?train=<代號>` 直接站在那站月台；只寫 `?train` 從關渡開始；清單在 `src/resources/config.json` 的 `train.starts`）：
 

@@ -12,8 +12,8 @@ import type {LineData, TrainChunk} from "~/lib/scenery/train";
 
 type Material = LineData['materials'][number];
 
-function createMaterial({texture, color, opacity}: Material): any {
-	const material = new THREE.MeshStandardNodeMaterial({color, roughness: 0.9, side: THREE.DoubleSide});
+function createMaterial({texture, color, opacity, roughness = 0.9}: Material & {roughness?: number}): any {
+	const material = new THREE.MeshStandardNodeMaterial({color, roughness, side: THREE.DoubleSide});
 
 	if (opacity !== undefined) {
 		material.transparent = true;

@@ -4,3 +4,4 @@ declare module 'three/tsl';
 declare module 'three/addons/csm/CSMShadowNode.js';
 declare module 'three/addons/tsl/display/GTAONode.js';
 declare module 'three/addons/tsl/display/BloomNode.js';
+declare module 'three/addons/utils/BufferGeometryUtils.js';

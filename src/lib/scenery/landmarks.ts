@@ -18,6 +18,10 @@ export interface LineLandmark {
 	near: number;
 	/** One does not walk through it */
 	solid?: boolean;
+	/** Rings around it, x and z of each corner, a yard in it as well: what of the map is inside gives way. None: a circle of its reach */
+	outline?: number[][];
+	/** Degrees: faces that meet at less are one bend */
+	smooth?: number;
 	/** OSM ids of what its decks take the place of */
 	ways?: number[];
 	/** Where it stands on the ground: x, z */
@@ -37,8 +41,11 @@ export interface LineLandmark {
 	trim?: boolean;
 }
 
+/** What a group of a landmark is drawn with. `tinted`: its runs have colors, over the picture */
+export type LandmarkMaterial = Omit<LineData['materials'][number], 'key'> & {tinted?: boolean; roughness?: number};
+
 const index: {
-	landmarks: LineLandmark[]; materials: Record<string, Omit<LineData['materials'][number], 'key'>>;
+	landmarks: LineLandmark[]; materials: Record<string, LandmarkMaterial>;
 } = require('../../resources/landmarks/index.json');
 
 /** Numbers of a deck before its bends */
@@ -100,6 +107,8 @@ export type GetGround = (x: number, z: number) => number | null;
 /** The bends of a deck: x, z and height over the land */
 export const getBends = (deck: number[]): number[][] =>
 	Array.from({length: (deck.length - Head) / 3}, (_, i) => deck.slice(Head + i * 3, Head + i * 3 + 3));
+
+const getCorners = (ring: number[]): number[][] => Array.from({length: ring.length / 2}, (_, i) => [ring[i * 2], ring[i * 2 + 1]]);
 
 /** Half the width of a deck at each bend */
 const getHalves = ({decks, widths}: LineLandmark, i: number): number[] => widths?.[i] ?? getBends(decks[i]).map(() => decks[i][0]);
@@ -208,7 +217,8 @@ export interface Land {
  */
 export function createLand(landmark: LineLandmark, getGround: GetGround): Land | null {
 	const {x: atX, z: atZ, scale} = getPlace(landmark);
-	const places = landmark.anchors?.length ? landmark.anchors : Around.map(([x, z]) => [x * landmark.reach, z * landmark.reach]);
+	const places = landmark.anchors?.length ? landmark.anchors :
+		landmark.outline ? getCorners(landmark.outline[0]) : Around.map(([x, z]) => [x * landmark.reach, z * landmark.reach]);
 	let isKnown = true;
 	let key = 0;
 	const getHeight = (x: number, z: number): number => {
@@ -395,13 +405,63 @@ export function isPastDecks(way: number, x: number, z: number): boolean {
 /** Meters around what stands on one spot where the map's own buildings and plants give way */
 const Clear = 2;
 
+/** Is it inside the rings: once over an edge more than out again */
+function isInside(rings: number[][], x: number, z: number): boolean {
+	let isIn = false;
+
+	for (const ring of rings) {
+		for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+			if (ring[i + 1] > z !== ring[j + 1] > z && x < (ring[j] - ring[i]) * (z - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) {
+				isIn = !isIn;
+			}
+		}
+	}
+
+	return isIn;
+}
+
 /** Is this place, in map units, where a landmark that is no bridge stands, or the tower of a bridge */
 export const isOnLineLandmark = (x: number, z: number): boolean => LineLandmarks.some(landmark => {
 	const {x: atX, z: atZ, scale} = getPlace(landmark);
 
-	return !landmark.decks && Math.hypot(x - atX, z - atZ) < (landmark.reach + Clear) * scale ||
+	return !landmark.decks && Math.hypot(x - atX, z - atZ) < (landmark.reach + Clear) * scale &&
+		(!landmark.outline || isInside(landmark.outline, (x - atX) / scale, (z - atZ) / scale)) ||
 		!!landmark.stands?.some(([px, pz, around]) => Math.hypot(x - atX - px * scale, z - atZ - pz * scale) < around * scale);
 });
+
+/** A building of the map is looked at in so many places each way, and gives way where a landmark has more than this share of them */
+const Looks = 12;
+const Most = 0.5;
+
+/** Does a landmark stand in the place of this building of the map (its outline in map units)? One that only touches it stays */
+export function isBelowLineLandmark(ring: [number, number][]): boolean {
+	const [x0, x1, z0, z1] = [
+		Math.min(...ring.map(([x]) => x)), Math.max(...ring.map(([x]) => x)), Math.min(...ring.map(([, z]) => z)), Math.max(...ring.map(([, z]) => z))
+	];
+	const isNear = LineLandmarks.some(landmark => {
+		const {x, z, scale} = getPlace(landmark);
+
+		return landmark.outline && Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) < landmark.reach * scale;
+	});
+
+	if (!isNear) {
+		return false;
+	}
+
+	const own = [ring.flat()];
+	let [all, covered] = [0, 0];
+
+	for (let i = 0; i < Looks * Looks; i++) {
+		const [x, z] = [x0 + (x1 - x0) * (i % Looks + 0.5) / Looks, z0 + (z1 - z0) * (Math.floor(i / Looks) + 0.5) / Looks];
+
+		if (isInside(own, x, z)) {
+			all++;
+			covered += isOnLineLandmark(x, z) ? 1 : 0;
+		}
+	}
+
+	return covered > all * Most;
+}
 
 export interface LandmarkShapes {
 	/** Meters: x, y over the land, z of each corner, three to a triangle */

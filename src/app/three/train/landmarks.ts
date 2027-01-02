@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import {toCreasedNormals} from 'three/addons/utils/BufferGeometryUtils.js';
 import Config from "~/app/Config";
 import ControlsSystem from "~/app/systems/ControlsSystem";
 import SceneSystem from "~/app/systems/SceneSystem";
@@ -17,6 +18,8 @@ const Drop = 1.2;
 /** Seconds between two looks at how the land lies, and before a file that did not come is asked for again */
 const Every = 1;
 const RetryAfter = 30;
+/** Meters, farther than any of them is seen */
+const Later = 1e6;
 /** Meters over the land of the reference below which a corner is the foot of something: it goes down into the land of ours */
 const Foot = -0.25;
 const Deep = 1;
@@ -24,6 +27,15 @@ const Deep = 1;
 const WalkedInto = [0.4, 2];
 /** Corners worked on between two looks at the time */
 const Many = 6000;
+
+/** Sets the normals: each face its own, or round where the landmark is */
+function bend({smooth}: LineLandmark, geometry: any): void {
+	geometry.computeVertexNormals();
+
+	if (smooth) {
+		toCreasedNormals(geometry, smooth * Math.PI / 180);
+	}
+}
 
 interface Standing {
 	group: any;
@@ -38,6 +50,12 @@ interface Standing {
 export default function createLineLandmarks(context: ThreeContext): ThreePart {
 	const {systemManager} = context;
 	const looks = Object.fromEntries(Object.entries(LandmarkMaterials).map(([key, look]) => [key, {...look, ...createLook({key, ...look})}]));
+
+	// one mesh has the glass or the metal of a house in every color it comes in
+	for (const {tinted, material} of Object.values(looks)) {
+		material.vertexColors = !!tinted;
+	}
+
 	const plain = new THREE.MeshStandardNodeMaterial({vertexColors: true, roughness: 0.7, side: THREE.DoubleSide});
 	const standing: Map<LineLandmark, Standing> = new Map();
 	const loading: Set<LineLandmark> = new Set();
@@ -64,7 +82,9 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 					looks[key].lay === 'cast' ? layCast(own, looks[key].tile, () => null) : layPictures(own, looks[key].tile), 2
 				));
 				looks[key].request();
-			} else {
+			}
+
+			if (!key || looks[key].tinted) {
 				const colors = new Uint8Array(count * 4);
 				let at = 0;
 
@@ -81,7 +101,7 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 				geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4, true));
 			}
 
-			geometry.computeVertexNormals();
+			bend(landmark, geometry);
 
 			const mesh = new THREE.Mesh(geometry, key ? looks[key].material : plain);
 
@@ -93,7 +113,6 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 
 		group.position.set(x, 0, z);
 		group.scale.setScalar(scale);
-		group.visible = false;
 
 		return {group, shapes, meshes, land: null, key: null, walls: []};
 	};
@@ -132,7 +151,7 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 			}
 
 			position.needsUpdate = true;
-			geometry.computeVertexNormals();
+			bend(landmark, geometry);
 			geometry.computeBoundingSphere();
 		});
 		one.group.visible = true;
@@ -180,7 +199,9 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 		fetchPacked(`./landmarks/${landmark.name}.bin.gz`).then(async data => {
 			const one = make(landmark, readShapes(data));
 
+			// what is hidden would not be made ready: some of its walls came seconds after the others (#1435)
 			await context.warmup.prepare(one.group);
+			one.group.visible = false;
 			context.world.add(one.group);
 			standing.set(landmark, one);
 			wait = 0;
@@ -205,9 +226,17 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 
 			wait = isLook ? Every : wait;
 
-			for (const landmark of LineLandmarks) {
+			const getAway = (landmark: LineLandmark): number => {
 				const {x, z, scale} = getPlace(landmark);
-				const away = Math.hypot(camera.x - x, camera.y, camera.z - z) / scale;
+
+				return Math.hypot(camera.x - x, camera.y, camera.z - z) / scale;
+			};
+
+			// one is set on the land at a time: those not seen yet before those that only get finer land, the nearest first
+			const getTurn = (landmark: LineLandmark): number => getAway(landmark) + (standing.get(landmark)?.land === null ? 0 : Later);
+
+			for (const landmark of isLook ? [...LineLandmarks].sort((a, b) => getTurn(a) - getTurn(b)) : LineLandmarks) {
+				const away = getAway(landmark);
 				const one = standing.get(landmark);
 
 				if (!one) {
@@ -256,6 +285,8 @@ export default function createLineLandmarks(context: ThreeContext): ThreePart {
 							Dressed.add(landmark.name);
 						} finally {
 							isBusy = false;
+							// the next one
+							wait = 0;
 						}
 					}, {key: one.group, order: Config.TileSize / 2});
 				}

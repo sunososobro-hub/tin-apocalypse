@@ -7,7 +7,7 @@ import getHouseLevels from "~/lib/game/houseLevels";
 import {NonHomeKinds} from "~/lib/game/households";
 import {packBays} from "~/lib/game/parking";
 import {CarRoads, getHighway, packRoads} from "~/lib/game/traffic";
-import {getOwnWays, isOnLineLandmark, isPastDecks, moveOntoDeck} from "~/lib/scenery/landmarks";
+import {getOwnWays, isBelowLineLandmark, isOnLineLandmark, isPastDecks, moveOntoDeck} from "~/lib/scenery/landmarks";
 import {getLineRail, getLineTown, isOnStation, LineData} from "~/lib/scenery/train";
 import getMapmoor from "~/lib/mapmoor";
 import type {TileHooks, TileRoad} from "~/lib/tile-processing/tile3d/hooks";
@@ -75,6 +75,7 @@ export function getGameParams(hasLandmarks: boolean, hasTrain: boolean = false, 
 			...(line ? {isReplacedRail: getRail(line), ...town} : {}),
 			...(hasLineLandmarks ? {
 				isBare: (x: number, z: number): boolean => isOnLineLandmark(x, z) || !!town?.isBare(x, z),
+				isCrossed: (ring: [number, number][]): boolean => isBelowLineLandmark(ring) || !!town?.isCrossed(ring),
 				ownDecks: {ways: getOwnWays(''), moveTo: moveOntoDeck, isPast: isPastDecks}
 			} : {})
 		}

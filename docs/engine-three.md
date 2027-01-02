@@ -219,11 +219,13 @@
 
 列車的水泥（#1392）：`three/train/castConcrete.ts`，高架橋、橋墩、柱子、月台側面、隧道同一個材質（meshmoor `surface/concrete_formed*`，一張 2.4 公尺），數值在 `materials.trainConcrete`。貼圖怎麼鋪在 `lib/scenery/trainConcrete.ts` 的 `layCast`：牆從上緣往下量、橋沿著線往前接，圓柱一圈剛好整數張，方柱的中線落在接縫中間。`tools/train/concrete.py` 在 `stations.py` 之後跑：參考專案的橋墩有的用素面、有的用金屬，照 `train.json` 的 `concrete.piers` 依尺寸認出來改成水泥；它也把 `line.json` 的 `materials` 更新成 `train.json` 的，只改材質時單獨跑這支就好，重跑結果不變。沿線地標的水泥（關渡大橋的橋墩、引道）也是同一個材質，寫在 `landmarks.json` 的 `materials`；因為它平常也在，走近橋就會抓這幾張圖（電腦 144 KB，手機 23 KB）。
 
-列車沿線地標（#1356、#1434）：關渡大橋、淡江大橋、圓山舊兒童樂園的摩天輪和旋轉木馬，平常也在，不用 `?train`。形狀由 `tools/train/landmarks.py` 從參考專案轉出來，放 `src/resources/landmarks/`，不手改。
+列車沿線地標（#1356、#1434、#1435）：關渡大橋、淡江大橋、圓山舊兒童樂園的摩天輪和旋轉木馬、臺北表演藝術中心（只有主建築）、臺北市立美術館、花博的爭豔館、農民市集、流行館，平常也在，不用 `?train`。形狀由 `tools/train/landmarks.py` 從參考專案轉出來，放 `src/resources/landmarks/`，不手改。
 - **加一座**：`tools/train/landmarks.json` 的 `landmarks` 加一行（場景檔名、看多遠），重跑工具。圖怎麼換在同一個檔的 `pictures`：meshmoor 材質、純色、色票，或照輪廓剪出來的薄片；沒寫到的用素色畫，跑完會列出來。
-- **下載**：走到 `within` 公尺內才抓程式和形狀（關渡大橋 6 公里 135 KB、淡江大橋 7 公里 220 KB、摩天輪 2.5 公里 12 KB、旋轉木馬 1.5 公里 52 KB）；`near` 之外不畫細零件；每座最多兩次繪製（水泥、純色）。畫法 `three/train/landmarks.ts`，入口 `three/lineLandmarks.ts`。
+- **下載**：走到 `within` 公尺內才抓程式和形狀（關渡大橋 6 公里 135 KB、淡江大橋 7 公里 220 KB、摩天輪 2.5 公里 12 KB、旋轉木馬 1.5 公里 52 KB，#1435 的五座 2～4 公里 9～33 KB）；`near` 之外不畫細零件；每種材質一次繪製，一座一到五次（水泥、玻璃、浪板、金屬板、橘瓦、純色）。畫法 `three/train/landmarks.ts`，入口 `three/lineLandmarks.ts`。
 - **橋讓位**：`landmarks.json` 的 `ways` 寫哪些 OSM 路（橋、引道、人行道）交給地標，`bridgeRules.ts` 傳給 mapmoor 的 `own`，地圖就不畫。橋面分段由 `lib/scenery/landmarks.ts` 的 `getOwnDecks` 算，交給 `three/bridges.ts` 跟其他橋一起用：路面、車道線、擋人的牆、人和車的高度都走原本那套；形狀還沒載到時照一般的橋畫。
 - **高度**：橋照落地的幾個點抬；真實地形比橋面高的地方（東岸兩個迴圈在山坡上）順著山坡爬過去。樂園放在腳下最高的地上，底座往下伸到地面。
+- **房子讓位**（#1435）：那座寫 `clear`（公尺），工具就照形狀從上面看的輪廓往外留這麼寬，存成 `outline`。OSM 房子被蓋到一半以上就不畫，裡面不長樹、不蓋路邊補的房子；只碰到邊的留著，不用寫 OSM 編號。沒寫 `clear` 的用圓圈（樂園兩座）。房子放在輪廓腳下最高的地上，底往下伸進地面。`solid` 是擋人。
+- **材質**：`landmarks.json` 的 `materials`：`texture`（資源名）或 `surface`（`three/train/surfaces.ts`），`tile` 幾公尺一張，`roughness` 粗糙度，`tinted` 是同一張圖照 `pictures` 的 `color` 染成好幾種顏色，仍然只畫一次。`smooth` 是幾度以內的折角畫成圓的（北藝的球）。`leave` 是不收的圖；`圖名 9` 只不收色票的第 9 格。
 - **車**：引道上的路圖和形狀差到 1～3 公尺，車道搬到橋面上（`tile3d/moveOntoDecks.ts`），跟別條路共用的點不動。
 - **淡江大橋（#1434）**：一片橋面上有八條各自走的路（車道、公車道、機車道、步道各兩條），所以一條一個 deck，中間由形狀自己的護欄隔開；步道寫 `lanes: [0, 0]`，車不走。大橋用到、別座也能用的設定（寫在 `landmarks.py` 開頭）：
   - `cut`：那條線以外的形狀不收。參考專案的八里端是估的，沒有下橋匝道，收在匝道分岔的地方，再過去是地圖自己的橋。

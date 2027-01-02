@@ -8,7 +8,7 @@ import getMapmoor from "~/lib/mapmoor";
 import {finish} from "~/lib/steps";
 import {MaterialNumbers} from "~/lib/tile-processing/tile3d/materialNumbers";
 import trimOwnWays, {getKeptId} from "~/lib/tile-processing/tile3d/trimOwnWays";
-import {createLand, getApartWays, getBends, getOwnDecks, getOwnWays, getPlace, isOnLineLandmark, isPastDecks, LineLandmarks, moveOntoDeck, readShapes} from "./landmarks";
+import {createLand, getApartWays, getBends, getOwnDecks, getOwnWays, getPlace, isBelowLineLandmark, isOnLineLandmark, isPastDecks, LandmarkMaterials, LineLandmarks, moveOntoDeck, readShapes} from "./landmarks";
 
 jest.mock('~/resources/config.json', () => ({__esModule: true, default: jest.requireActual('../../resources/config.json')}));
 
@@ -39,7 +39,7 @@ test('the shapes are those of the pinned commit, all of them, and no picture of 
 	expect(index.source.commit).toBe(readJSON('tools/train/train.json').commit);
 	expect(LineLandmarks.map(({name}) => name)).toEqual(rules.landmarks.map(({name}: {name: string}) => name));
 	expect(fs.readdirSync(Folder).sort()).toEqual(['index.json', ...LineLandmarks.map(({name}) => `${name}.bin.gz`)].sort());
-	expect(LineLandmarks.map(({name}) => read(name).position.length / 3)).toEqual([69966, 9780, 37002, 83268]);
+	expect(LineLandmarks.map(({name}) => read(name).position.length / 3)).toEqual([69966, 9780, 37002, 83268, 5406, 9618, 64974, 10920, 10008]);
 	expect(bridge.decks).toHaveLength(12);
 	expect(bridge.anchors).toHaveLength(8);
 });
@@ -163,7 +163,7 @@ test('a road that is drawn beside the deck runs on it, where it meets another ro
 test('nothing of the map is built or grows where a ride of the park stands', () => {
 	const {isTaken, isBare} = getGameParams(false, false, null, true).hooks;
 
-	for (const landmark of LineLandmarks.filter(({decks}) => !decks)) {
+	for (const landmark of LineLandmarks.filter(({decks, outline}) => !decks && !outline)) {
 		const place = getPlace(landmark);
 
 		expect(isOnLineLandmark(place.x, place.z)).toBe(true);
@@ -290,5 +290,58 @@ describe('the bridge over the mouth of the river', () => {
 
 		expect(Math.abs(top(4) - top(-4))).toBeLessThan(0.5);
 		expect(top(398) - Flat).toBeLessThan(0.5);
+	});
+});
+
+describe('the houses beside the line (#1435)', () => {
+	const houses = LineLandmarks.filter(({outline}) => outline);
+	const find = (name: string): (typeof LineLandmarks)[number] => houses.find(house => house.name === name);
+	/** A box of the map, its middle so many meters north and east of the landmark's */
+	const box = (name: string, north: number, east: number, half: number): [number, number][] => {
+		const place = getPlace(find(name));
+
+		return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]): [number, number] => [
+			place.x + (north + a * half) * place.scale, place.z + (east + b * half) * place.scale
+		]);
+	};
+
+	test('all five are there, solid, and no name or sign of them comes along', () => {
+		expect(houses.map(({name}) => name)).toEqual(['taipei_arts_centre', 'fine_arts_museum', 'expo_dome', 'expo_market', 'expo_pavilion']);
+		expect(houses.every(({solid}) => solid)).toBe(true);
+		expect(rules.landmarks.find(({name}: {name: string}) => name === 'fine_arts_museum').leave).toContain('北美館_館名');
+	});
+
+	test('every shape is inside the outline, and every group has a material', () => {
+		for (const house of houses) {
+			const {position, groups} = read(house.name);
+			const {x, z, scale: meter} = getPlace(house);
+			let outside = 0;
+
+			for (let i = 0; i < position.length; i += 9) {
+				const middle = [0, 2].map(axis => (position[i + axis] + position[i + 3 + axis] + position[i + 6 + axis]) / 3);
+
+				outside += isOnLineLandmark(x + middle[0] * meter, z + middle[1] * meter) ? 0 : 1;
+			}
+
+			expect(outside).toBe(0);
+			groups.forEach(({key}) => expect(key === '' || key in LandmarkMaterials).toBe(true));
+		}
+	});
+
+	test('a building of the map in its place gives way, one beside it or that only touches it stays', () => {
+		expect(isBelowLineLandmark(box('taipei_arts_centre', 0, 0, 20))).toBe(true);
+		expect(isBelowLineLandmark(box('taipei_arts_centre', 0, 120, 20))).toBe(false);
+		expect(isBelowLineLandmark(box('expo_dome', 0, 120, 30))).toBe(false);
+		expect(getGameParams(false, false, null, true).hooks.isCrossed(box('expo_pavilion', 0, 0, 10))).toBe(true);
+		expect(getGameParams(false).hooks.isCrossed).toBeUndefined();
+	});
+
+	test('a house is set on the highest ground below it, not on a hill beside it', () => {
+		const house = find('expo_pavilion');
+		const {x, scale: meter} = getPlace(house);
+		const ground = (px: number): number => (px - x) / meter > house.reach + 5 ? 30 * meter : 4 * meter;
+
+		expect(createLand(house, ground).at(0, 0)).toBeCloseTo(4);
+		expect(createLand(house, () => null)).toBeNull();
 	});
 });

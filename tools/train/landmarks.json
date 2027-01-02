@@ -23,9 +23,42 @@
 			[0.85, 0.78], [0.82, 0.6], [0.78, 0.48], [0.96, 0.46], [0.94, 0.28], [0.88, 0.28], [0.88, 0.4], [0.74, 0.38], [0.84, 0.2], [0.76, 0.12],
 			[0.72, 0.16], [0.76, 0.22], [0.64, 0.4], [0.34, 0.4], [0.3, 0.28], [0.12, 0.16], [0.08, 0.2], [0.22, 0.34], [0.2, 0.42], [0.06, 0.3],
 			[0.02, 0.34], [0.16, 0.52], [0.1, 0.5]
-		]}}
+		]}},
+		"北藝_色票": {"swatches": ["#d9dbd8", "#4d545c", "#5b646f", "#22262a", "#2a313d", "#aeb1b0", "#8a857c", "#c2c6c8", "#d2ae30", "#2a5490", "#a22e28", "#5c5342", "#e8e8e4", "#567038", "#94a8b0", "#74543f"], "across": 4},
+		"北藝_玻璃": {"key": "glass", "color": "#55677d"},
+		"北藝_深色帷幕": {"key": "glass", "color": "#4a535e"},
+		"北藝_大劇院": {"key": "ribbed", "color": "#c3c7c6"},
+		"北藝_藍盒子": {"key": "ribbed", "color": "#c3c7c6"},
+		"北藝_機房": {"key": "ribbed", "color": "#3a424e"},
+		"北藝_球": {"key": "panel", "color": "#d3d6d7"},
+		"北藝_樓梯塔": {"key": "concrete"},
+		"北藝_屋頂花園": {"color": "#66794a"},
+		"北藝_頂緣": {"color": "#7488a0"},
+		"北美館_色票": {"swatches": ["#e9e8e1", "#786f6a", "#303236", "#b7b1a4", "#26272a", "#4b6833", "#688443", "#dfd9ba", "#a6a49e", "#c03028", "#949694"], "across": 4},
+		"北美館_大窗": {"key": "glass", "color": "#8a9498"},
+		"北美館_正門": {"key": "glass", "color": "#857c68"},
+		"北美館_玻璃廊": {"key": "glass", "color": "#a9d6cb"},
+		"北美館_箱窗": {"key": "glass", "color": "#66708f"},
+		"北美館_旗": {"color": "#d5d2ca"},
+		"北美館_欄杆": {"color": "#cbcbc5", "card": {"bars": {"across": [0.06, 0.94], "every": 0.3, "wide": 0.05}}},
+		"花博_欄杆": {"color": "#ddd9ce", "card": {"bars": {"across": [0.08, 0.72], "every": 0.5, "wide": 0.12}}},
+		"花博_看台牆": {"key": "concrete"},
+		"花博_白屋面": {"color": "#dfdfd9"},
+		"花博_市集屋面": {"color": "#b0b9b0"},
+		"花博_市集屋底": {"color": "#c2c6b4"},
+		"花博_玻璃": {"key": "glass", "color": "#8c9ca0"},
+		"花博_金格柵": {"key": "ribbed", "color": "#8f7b55"},
+		"花博_記分板": {"color": "#2c7f58"},
+		"橘瓦屋頂": {"key": "orange"},
+		"metal": {"color": "#a9adaf"}
 	},
-	"materials": {"concrete": {"surface": "concrete_formed", "color": "#ffffff", "tile": 2.4, "lay": "cast"}},
+	"materials": {
+		"concrete": {"surface": "concrete_formed", "color": "#ffffff", "tile": 2.4, "lay": "cast"},
+		"glass": {"texture": "facadeGlassDiffuse", "color": "#ffffff", "tile": 4, "tinted": true, "roughness": 0.25},
+		"ribbed": {"texture": "roofMetalDiffuse", "color": "#ffffff", "tile": 10, "tinted": true, "roughness": 0.55},
+		"panel": {"surface": "station_metal_panel", "color": "#ffffff", "tile": 6, "tinted": true},
+		"orange": {"surface": "roof_orange_top", "color": "#dccfc4", "tile": 4}
+	},
 	"small": 0.45,
 	"landmarks": [
 		{
@@ -68,6 +101,14 @@
 				1234307552, 1234307553, 1501056810, 572772007, 1005182804, 1540236041, 1512355464, 1512355466, 1512355468, 1512355469
 			],
 			"apart": [1524802981], "stands": [[25.17553, 121.4179, 15]], "trim": true, "small": 1.2, "thin": {"long": 30, "wide": 1, "color": "#a3a8a9"}, "within": 7000, "near": 100
-		}
+		},
+		{"name": "taipei_arts_centre", "files": ["臺北表演藝術中心.txt"], "ground": {"y": 0}, "solid": true, "clear": 2, "smooth": 30, "within": 4000, "near": 400},
+		{
+			"name": "fine_arts_museum", "files": ["臺北市立美術館.txt"], "leave": ["北美館_地面東", "北美館_地面西", "北美館_館名", "北美館_色票 9"],
+			"ground": {"y": 0.3}, "solid": true, "clear": 2, "within": 2500, "near": 300
+		},
+		{"name": "expo_dome", "files": ["花博爭豔館.txt"], "ground": {"y": 0}, "solid": true, "clear": 2, "within": 2500, "near": 300},
+		{"name": "expo_market", "files": ["花博農民市集.txt"], "ground": {"y": 0}, "solid": true, "clear": 2, "within": 2000, "near": 250},
+		{"name": "expo_pavilion", "files": ["花博流行館.txt"], "ground": {"y": 0}, "solid": true, "clear": 2, "within": 2000, "near": 250}
 	]
 }
