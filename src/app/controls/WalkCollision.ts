@@ -1864,13 +1864,12 @@ export default class WalkCollision {
 			}
 
 			const feet = getGround(from.x, from.z) ?? 0;
-			const y = feet + radius * 2;
 
 			for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
 				const key = `${i + di} ${j + dj}`;
 				const to = {x: from.x + di * step, z: from.z + dj * step};
 
-				if (seen.has(key) || !this.isClear({...from, y}, {...to, y})) {
+				if (seen.has(key) || this.isWallBetween(from, to, feet)) {
 					continue;
 				}
 
@@ -1878,7 +1877,7 @@ export default class WalkCollision {
 				const moved = Math.hypot(pushed.x - to.x, pushed.z - to.z);
 
 				// it may touch a wall, but not be on the other side of it
-				if (moved < 0.01 || moved < radius && this.isClear({...from, y}, {...pushed, y})) {
+				if (moved < 0.01 || moved < radius && !this.isWallBetween(from, pushed, feet)) {
 					seen.add(key);
 					todo.push([i + di, j + dj]);
 				}
@@ -1886,6 +1885,25 @@ export default class WalkCollision {
 		}
 
 		return Boolean(site);
+	}
+
+	/** Whether one who walks straight on for a few steps meets a wall: those that `push` stops at, not a line at one height (#1459) */
+	private isWallBetween(from: Place, to: Place, feet: number): boolean {
+		const [dx, dz] = [to.x - from.x, to.z - from.z];
+		let isBetween = false;
+
+		this.forEachNear(from.x, from.z, this.tileSize / 2, (grid, x, z) => {
+			for (const wall of getWallsAround(grid, x, z, Math.hypot(dx, dz))) {
+				const {ax, az, bx, bz} = wall;
+				// on which side of the way the ends of the wall are, and of the wall the ends of the way
+				const [a, b] = [dx * (az - z) - dz * (ax - x), dx * (bz - z) - dz * (bx - x)];
+				const [p, q] = [(bx - ax) * (z - az) - (bz - az) * (x - ax), (bx - ax) * (z + dz - az) - (bz - az) * (x + dx - ax)];
+
+				isBetween ||= a * b <= 0 && p * q <= 0 && (a !== b || p !== q) && !isPassed(wall, feet) && isWallThere(grid, wall);
+			}
+		});
+
+		return isBetween;
 	}
 
 	/** The tile that was asked about water last: nearly always the next one too */

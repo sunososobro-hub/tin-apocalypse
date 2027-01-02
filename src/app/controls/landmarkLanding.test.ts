@@ -94,11 +94,11 @@ afterAll(() => {
 	}
 });
 
-function createGame({site}: Place): {navigator: FreeControlsNavigator; collision: WalkCollision; run: (frames: number) => void} {
+function createGame({site}: Place, land: number = 0): {navigator: FreeControlsNavigator; collision: WalkCollision; run: (frames: number) => void} {
 	const collision = new WalkCollision(() => [town(site)], TileSize);
 	const camera = new PerspectiveCamera({fov: 60, near: 0.1, far: 1000, aspect: 1});
 	const navigator = new FreeControlsNavigator(
-		{addEventListener: (): void => undefined, style: {}} as any, camera, {getHeightGlobalInterpolated: (): number => 0} as any, collision, {getNear: (): [] => []} as any
+		{addEventListener: (): void => undefined, style: {}} as any, camera, {getHeightGlobalInterpolated: (): number => land} as any, collision, {getNear: (): [] => []} as any
 	);
 
 	collision.sites?.push(site);
@@ -112,11 +112,11 @@ function createGame({site}: Place): {navigator: FreeControlsNavigator; collision
 }
 
 /** Whether somebody who walks straight on gets 20 m from there and out of the landmark, in any of 16 directions */
-const canLeave = (collision: WalkCollision, x: number, z: number): boolean => Array.from({length: 16}, (_, i) => i / 8 * Math.PI).some(angle => {
+const canLeave = (collision: WalkCollision, x: number, z: number, feet: number = 0): boolean => Array.from({length: 16}, (_, i) => i / 8 * Math.PI).some(angle => {
 	let at = {x, z};
 
 	for (let i = 0; i < 400 && Math.hypot(at.x - x, at.z - z) < 30; i++) {
-		at = collision.push(at.x + Math.cos(angle) * 0.1, at.z + Math.sin(angle) * 0.1, 0, Radius);
+		at = collision.push(at.x + Math.cos(angle) * 0.1, at.z + Math.sin(angle) * 0.1, feet, Radius);
 	}
 
 	return Math.hypot(at.x - x, at.z - z) >= 22 && !collision.getSite(at.x, at.z);
@@ -155,8 +155,11 @@ describe.each(places)('%s', (name, place) => {
 		}
 	});
 
-	test.each(['walk', 'scooter', 'car'] as const)('who is in there when the walls come is put outside, %s', how => {
-		const {navigator, collision, run} = createGame(place);
+	// a landmark stands on the land below its middle: elsewhere that is lower than the foot of its walls
+	test.each([
+		['walk', 0], ['scooter', 0], ['car', 0], ['walk', -1.2], ['car', -1.2]
+	] as const)('who is in there when the walls come is put outside, %s, land at %d m', (how, land) => {
+		const {navigator, collision, run} = createGame(place, land);
 
 		// before there was anything: where the old landing put them
 		const sites = collision.sites.splice(0);
@@ -174,7 +177,7 @@ describe.each(places)('%s', (name, place) => {
 
 		collision.solids.push(walls);
 
-		const wasShutIn = !canLeave(collision, site.x, site.z);
+		const wasShutIn = !canLeave(collision, site.x, site.z, land);
 
 		// one walks out under the wheel
 		expect(wasShutIn).toBe(name !== 'yuanshan_wheel');
@@ -183,7 +186,7 @@ describe.each(places)('%s', (name, place) => {
 		const at = how === 'walk' ? navigator.eye : state;
 
 		expect(collision.getSite(at.x, at.z) === null).toBe(wasShutIn);
-		expect(canLeave(collision, at.x, at.z)).toBe(true);
+		expect(canLeave(collision, at.x, at.z, land)).toBe(true);
 	});
 });
 
