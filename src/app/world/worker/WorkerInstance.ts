@@ -12,7 +12,7 @@ import {setGroundChoices} from "~/lib/tile-processing/tile3d/groundMaterials";
 import type {FittingRules} from "~/lib/tile-processing/tile3d/fittings";
 import type {VillageRoadRules} from "~/lib/tile-processing/tile3d/villageRoads";
 import type {StreetTreeRules} from "~/lib/tile-processing/tile3d/streetTrees";
-import type {StairRules} from "../../../../mapmoor/roads";
+import type {BarrierRoomRules, StairRules} from "../../../../mapmoor/roads";
 import {setFilledWoods, setForestTypes, setKerbPaint} from "~/lib/tile-processing/vector/providers/vectorReader";
 import {MapmoorNeeds, setMapmoor} from "~/lib/mapmoor";
 import {getGameParams} from "~/app/world/worker/gameHooks";
@@ -86,7 +86,8 @@ class WorkerInstance {
 					data.streetTrees,
 					data.stairs,
 					data.fittings,
-					data.villageRoads
+					data.villageRoads,
+					data.barrierRoom
 				);
 			}
 		});
@@ -106,7 +107,8 @@ class WorkerInstance {
 		streetTrees?: StreetTreeRules,
 		stairs?: Partial<StairRules> | null,
 		fittings?: FittingRules | null,
-		villageRoads?: VillageRoadRules | null
+		villageRoads?: VillageRoadRules | null,
+		barrierRoom?: Partial<BarrierRoomRules> | null
 	): void {
 		const provider = new Tile3DFromVectorProvider({
 			...getGameParams(isForestDense, hasTrain, line, !!roadBridges?.own?.length),
@@ -119,6 +121,7 @@ class WorkerInstance {
 			stairs,
 			fittings,
 			villageRoads,
+			barrierRoom,
 			heightPromise: (positions: Float64Array): Promise<Float64Array> => this.getTerrainHeight(x, y, positions),
 			finePromise: this.requestTerrainHeight && hasIslandMap(x, y, WorkerInstance.TileZoom) ?
 				(positions: Float64Array): Promise<Float64Array> => this.getTerrainHeight(x, y, positions, true) : null,

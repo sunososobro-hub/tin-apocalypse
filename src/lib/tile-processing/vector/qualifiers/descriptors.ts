@@ -19,6 +19,8 @@ export interface VectorNodeDescriptor {
 
 export interface VectorPolylineDescriptor {
 	type: 'path' | 'fence' | 'wall' | 'powerLine' | 'waterway' | 'seaBarrier';
+	/** A wall against the sea (`wall=seawall`), mapmoor's `createSeaWalls` */
+	isSeaWall?: boolean;
 	barrierKind?: SeaBarrierKind;
 	material?: string;
 	pathType?: 'roadway' | 'footway' | 'cycleway' | 'railway' | 'tramway' | 'runway';

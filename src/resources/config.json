@@ -262,6 +262,7 @@
 		}
 	},
 	"villageRoads": {"settlement": {}, "village": {}, "walls": {}},
+	"barrierRoom": {"room": 1, "most": 4.5},
 	"streetTrees": {"toRoad": 5, "steepest": 0.35, "height": [5.8, 7.4], "crown": 0.36, "lowest": 5.6,
 		"round": {"share": 0.35, "height": [5.2, 6.4], "crown": 0.39, "lowest": 5},
 		"conifer": {"toHouse": 12, "height": [6, 10], "crown": 0.23, "lowest": 5},

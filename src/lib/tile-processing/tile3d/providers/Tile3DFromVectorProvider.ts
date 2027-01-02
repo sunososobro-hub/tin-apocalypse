@@ -54,6 +54,8 @@ export interface Tile3DProviderParams {
 	streetTrees?: StreetTreeRules;
 	/** Roads through villages (mapmoor#162); null or left out: all are those of a town */
 	villageRoads?: VillageRoadRules | null;
+	/** Walls, fences and hedges keep off the roads beside them (mapmoor#195); null or left out: they stand where the map has them */
+	barrierRoom?: Partial<BarrierRoomRules> | null;
 	/** `highway=steps` step by step (mapmoor#174); null or left out: a path on the slope */
 	stairs?: Partial<StairRules> | null;
 	/** Windows, cages and tanks on the plain blocks of the map (#1330); null or left out for none */
@@ -66,7 +68,7 @@ export interface Tile3DProviderParams {
 
 import {getSeaCells} from "~/lib/scenery/sea";
 import type {BridgeRules, FootbridgeRules} from "../../../../../mapmoor/bridges";
-import type {StairRules} from "../../../../../mapmoor/roads";
+import type {BarrierRoomRules, StairRules} from "../../../../../mapmoor/roads";
 import getArmourOnTile, {getArmourFootprint} from "~/lib/tile-processing/tile3d/armourOnTile";
 import {buildRoadWalls, getSettlementOptions, type VillageRoadRules} from "~/lib/tile-processing/tile3d/villageRoads";
 import getSolidWalls from "~/lib/tile-processing/tile3d/solidWalls";
@@ -274,12 +276,18 @@ export default class Tile3DFromVectorProvider implements FeatureProvider<Tile3DF
 		const channels = vectorTile.polylines.filter(isChannel);
 		// A low wall between a road and the channel beside it, open where a way goes over (mapmoor#171)
 		const barriers = map.createRoadBarriers({drops: channels, map: vectorTile, covers: vectorTile.polylines.filter(isCover), scale, rules: ChannelBarriers});
+		const ownBarriers = new Set(<VectorPolyline[]>barriers.lines);
+		const isLowBridge = (line: unknown): boolean => !roadBridges?.isRaised(<VectorPolyline>line) && !footbridges?.isRaised(<VectorPolyline>line);
 		const objects = map.createMapObjects({
 			map: {...vectorTile, polylines: vectorTile.polylines.concat(<VectorPolyline[]>barriers.lines)}, scale, ground: groundSettings, hasRoadSurface: roadSurface !== null, hasSeaWalls: true,
 			// Their asphalt is kept better, see `getRoad` (#1443)
 			markMotorways: true,
 			// Garden walls, fences and hedges are open where a way goes through (mapmoor#156). A short bridge lies on the ground here
-			openBarriers: {isLowBridge: line => !roadBridges?.isRaised(line) && !footbridges?.isRaised(line)}
+			openBarriers: {isLowBridge},
+			// and before that go aside where they would stand on a road or at its very edge (mapmoor#195). What guards a channel stays at its rim
+			clearBarriers: !!this.params.barrierRoom && {
+				...this.params.barrierRoom, isLowBridge, roadCorners: roadSurface?.shape.corners ?? [], isMovable: line => !ownBarriers.has(<VectorPolyline>line)
+			}
 		});
 		// No town everywhere: what stands along a road goes by that (mapmoor#162)
 		const roadside = {settlement: judged?.settlement ?? null, village: this.params.villageRoads?.village};
@@ -387,8 +395,11 @@ export default class Tile3DFromVectorProvider implements FeatureProvider<Tile3DF
 		}
 
 		// The hill beside a road through a village is held by a wall, with grass on top (mapmoor#162)
+		const isMoved = ({descriptor: {type, isSeaWall}}: VectorPolyline): boolean => (type === 'wall' || type === 'fence') && !isSeaWall;
+		const standing = !objects.barrierRoom ? vectorTile :
+			{...vectorTile, polylines: vectorTile.polylines.filter(line => !isMoved(line)).concat(<VectorPolyline[]>objects.barrierRoom.barriers)};
 		const roadWalls = judged?.settlement ? await buildRoadWalls(
-			this.params.villageRoads, vectorTile, judged.settlement, scale, heightPromise, collection.instances.filter(({instanceType}) => !Plants.includes(instanceType) && !/^(wire|house|shopSign)/.test(instanceType))
+			this.params.villageRoads, standing, judged.settlement, scale, heightPromise, collection.instances.filter(({instanceType}) => !Plants.includes(instanceType) && !/^(wire|house|shopSign)/.test(instanceType))
 		) : null;
 
 		if (roadWalls) {

@@ -242,6 +242,21 @@ OpenStreetMap 有畫的一律照畫；沒畫的路邊，照下面的規則長透
 - 材質：房子旁邊用水泥，離房子遠的用石板，有 `surface` 標籤照標籤。扶手沒做。
 - 檢查：`src/app/controls/stairs/stairs.test.ts`（從底走到頂）。圖：`docs/shots/mapmoor-174/`。
 
+## 圍牆、圍籬、樹籬離路面留空地（mapmoor#195）
+
+牆朝路的那一面，離路緣至少 1 公尺；不夠的往遠離路的方向移，轉角接好，空出來的地鋪水泥（跟路肩同一種）。先讓位再開口，所以大門跟著牆走。全台同一套，不寫地點；規則在 mapmoor `src/tile3d/barrierRoom.ts`（那邊 `docs/geometry.md`「牆、圍籬、樹籬離路面留空地」），這裡只有數字。
+
+![左改前、右改後](shots/mapmoor-195/before-after.jpg)
+
+由上到下石牌兩道貼著路的牆和一個路口轉角。WebGL2 一樣：`docs/shots/mapmoor-195/webgl2.jpg`；離得夠遠的不變：`docs/shots/mapmoor-195/unchanged.jpg`。
+
+- 數字在 `config.json` 的 `barrierRoom`：`room` 空地（公尺），`most` 最多移多遠（公尺，6 公尺路的正中央要 4.4）。沒寫的用 mapmoor 的預設（`getBarrierRoomDefaults`）。
+- 不會移進房子、水、鐵路、步道；沒地方退就把牆變薄（最薄 0.2 公尺），再不行，壓在路面上的那段不立。本來就離得夠遠的牆不動。
+- 不歸它管：海堤、大排邊的矮牆（`createRoadBarriers`）、靠山的擋土牆。擋土牆讀移動後的牆，不會疊在一起（`barrierRoom.barriers`）。
+- 視線和鏡頭讀的是畫出來的牆面，跟著走。圍牆照舊只有畫面、不擋人（#950）。
+- 建磚時間（雲端容器，整塊從頭到尾，每塊 7 次取中位數）：石牌 5,130 → 5,256 ms、中壢 1,933 → 2,025、埔里 3,404 → 3,417、馬公 3,247 → 3,253；三角形多 0～2%，沒有新材質。真手機未實測。
+- 網址加 `?barriers=0` 照地圖原本的位置立，用來比對。
+
 ## 海堤（mapmoor#119）
 
 全台同一套規則，不寫地點。圖上的 `wall=seawall` 由 mapmoor 的 `createSeaWalls` 長出來，規則和數字在那邊 `docs/ground.md` 的「海堤」。改前改後（左改前、右改後）：[綠島南寮](shots/mapmoor-119/nanliao.jpg)、[公館、白沙、台中港](shots/mapmoor-119/harbours.jpg)、[出生點](shots/mapmoor-119/spawn.jpg)。
