@@ -5,7 +5,6 @@ import {StreetPower} from "~/app/three/streetLights";
 import '../../../partmoor/smooth/warmup.js';
 import '../../../partmoor/smooth/sendless.js';
 import '../../../partmoor/smooth/keepshaders.js';
-import {spreadShaders} from '../../../partmoor/spread/perf/keepshaders.js';
 import * as THREE from 'three/webgpu';
 import letGo from "~/app/three/letGo";
 import restBehind from "~/app/three/restBehind";
@@ -355,7 +354,7 @@ export default class ThreeRenderSystem extends System {
 		this.watchForFailure();
 		this.hasParts = installDrawParts(this.renderer);
 		// before `installDrawAlike`, which keeps the function that draws one mesh: what is left for the next frame leads nobody
-		spreadShaders(this.renderer);
+		Partmoor.spreadShaders(this.renderer);
 		installDrawAlike(this.renderer);
 		Partmoor.keepShaders(this.renderer);
 		Partmoor.sendChangedAttributes(this.renderer.backend);
@@ -846,6 +845,11 @@ export default class ThreeRenderSystem extends System {
 
 	public get skyLight(): any {
 		return this.light.skyLight;
+	}
+
+	/** What is drawn is gone over once more before it is seen: dark corners, light thrown back (`MapLight.target`) */
+	public get hasFinish(): boolean {
+		return this.light.target !== null;
 	}
 
 	public get sky(): SkyUniforms {

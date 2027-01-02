@@ -76,6 +76,27 @@ export async function fetchRelease(local: PartmoorBundle, request: Fetcher, sign
 	return {version, sources};
 }
 
+/**
+ * A part that only some places need, and that is too large to come with the game (#1400): of the release the game runs with. It has no bundled copy,
+ * so whoever asks has to do without it when this throws
+ * @param source what `choosePartmoor` gave; the bundled copies are those of the pin
+ */
+export async function fetchPart(name: string, source: string, request: Fetcher, evaluate: (sources: string[]) => Promise<PartmoorBundle>,
+	timeoutMs = 20000): Promise<PartmoorBundle> {
+	const abort = new AbortController();
+	const timer = setTimeout(() => abort.abort(), timeoutMs);
+
+	try {
+		const response = await request(CDN + PartPath + (sha(source) ? source : Pin) + '/dist/' + name + '.js', {signal: abort.signal, cache: 'force-cache'});
+		if (!response.ok) throw new Error('partmoor: HTTP ' + response.status);
+		const bundle = await evaluate([await response.text()]);
+		if (typeof bundle?.parts?.[name] !== 'string') throw new Error(`partmoor: no ${name}`);
+		return bundle;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export async function choosePartmoor(local: PartmoorBundle, request: Fetcher, evaluate: (sources: string[]) => Promise<PartmoorBundle>,
 	timeoutMs = 12000, lastRelease = Pin): Promise<{bundle: PartmoorBundle; source: string}> {
 	const abort = new AbortController();

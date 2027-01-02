@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {exp, float, Fn, If, max, renderGroup, smoothstep, texture, uniform, vec2} from 'three/tsl';
+import {canSurf, getSurfRoom} from "~/app/three/surfPlace";
 import {FieldSide, FieldStep} from "~/lib/scenery/seaField";
 
 // How much water the waves of the sea have below them (#1293), for everything that has to agree about it: the sheet of waves
@@ -69,7 +70,14 @@ export const getWaveDepth = (xz: any, camera: any): any => {
 export const getWayOut = (xz: any, camera: any, width: number): any => xz.distance(camera).sub(WaveReach).mul(-width / (WaveReach - WaneFrom));
 
 /** How far a corner of the ground has to go down. `square`: the size of its squares */
-export const getSeaRoom = (xz: any, camera: any, square: any): any => Fn(() => {
+export const getSeaRoom = (xz: any, camera: any, square: any): any => {
+	const room = getWaveRoom(xz, camera, square);
+
+	// where the waves come ashore it goes down from the water's edge (#1400)
+	return canSurf() ? getSurfRoom(xz, room) : room;
+};
+
+const getWaveRoom = (xz: any, camera: any, square: any): any => Fn(() => {
 	const room = float(0).toVar();
 
 	// inland nothing is read

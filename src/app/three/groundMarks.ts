@@ -9,6 +9,8 @@ import {isPhone} from "~/app/three/engineChoice";
 import {createPackedGeometry} from "~/app/three/geometry";
 import {GroundKind} from "~/app/three/projectedRuns";
 import type {ThreeContext, ThreePart} from "~/app/three/parts";
+import type {GroundMarks} from "~/app/three/snow";
+import type {WetShore} from "~/app/three/surf";
 import {GroundLayout, packGround} from "~/app/three/vertexPacking";
 import type {ImprintKit} from "./marks/imprintKit";
 import MarkedLand from "./marks/markedLand";
@@ -21,6 +23,8 @@ import MathUtils from "~/lib/math/MathUtils";
 const LookEvery = 250;
 /** So near to snow or sand the ground gets ready for marks: farther than the picture of them reaches, so nobody sees it change. Map units */
 const Reach = {high: 24, low: 14};
+/** The same around the waves that come ashore */
+const WetReach = 60;
 /** Who is farther away than that leaves none, meters */
 const TreadReach = {high: 13, low: 7};
 /** Treads wait for each other that long, seconds: each time some are pressed the whole picture is drawn */
@@ -51,7 +55,7 @@ function getCarWheels(kind: CarKind): Rolling['wheels'] {
  * ground has its usual materials, which know nothing of marks, and there are no pictures. Near snow or sand both are changed for some that do
  */
 export default function createGroundMarks(context: ThreeContext): ThreePart {
-	const {pivot, heights, materials, renderer, snow, systemManager, view, warmup, work, openableLand: land} = context;
+	const {camera, pivot, heights, materials, renderer, snow, systemManager, view, warmup, work, openableLand: land} = context;
 	const quality = getMarksQuality(location.search, isPhone(), device === 'weak' || startRecord.isLight);
 
 	// without the one mesh of the land (`seenOnce.ts`) there is nothing to change
@@ -71,7 +75,9 @@ export default function createGroundMarks(context: ThreeContext): ThreePart {
 	let kit: ImprintKit = null;
 	let surface: any = null;
 	/** Two of them: what may be left out above a ditch costs more to draw */
-	const lands: {closed: any; open: any} = {closed: null, open: null};
+	let lands: {closed: any; open: any} = {closed: null, open: null};
+	/** The shore that `surface` and `lands` get wet on, see surf.ts */
+	let wet: WetShore = undefined;
 	let isLoading = false;
 	let waiting: Tread[] = [];
 	let waited = 0;
@@ -90,19 +96,28 @@ export default function createGroundMarks(context: ThreeContext): ThreePart {
 		isLoading = true;
 
 		try {
-			const made = (await import('./marks/imprintKit')).default(quality, view.sun);
+			const made = kit ?? (await import('./marks/imprintKit')).default(quality, view.sun);
+			const {shore} = context;
+			const marks: GroundMarks = {lay: made.lay, soak: shore?.soak};
 			const corners = 3;
 			const flat = packGround({
 				positionBuffer: new Float32Array(corners * 3), normalBuffer: new Float32Array(corners * 3),
 				uvBuffer: new Float32Array(corners * 2), textureIdBuffer: new Uint8Array(corners)
 			} as Parameters<typeof packGround>[0], {kind: GroundKind.Surface, start: 0, count: corners});
 
-			surface = await prepare(createPackedGeometry(flat, GroundLayout), materials.createSurface(made));
-			lands.closed = await prepare(land.geometry, materials.createTerrain(false, made));
-			made.imprint.warmUp(renderer);
+			const nextSurface = await prepare(createPackedGeometry(flat, GroundLayout), materials.createSurface(marks));
+			const next = {closed: await prepare(land.geometry, materials.createTerrain(false, marks)), open: null as any};
+
+			if (!kit) {
+				made.imprint.warmUp(renderer);
+			}
+
+			surface = nextSurface;
+			lands = next;
+			wet = shore;
 			kit = made;
 			isLoading = false;
-			lands.open = await prepare(land.geometry, materials.createTerrain(true, made));
+			next.open = await prepare(land.geometry, materials.createTerrain(true, marks));
 		} catch (e) {
 			// the ground stays as it is, and is not asked again
 			console.warn('No marks in snow and sand', e);
@@ -202,7 +217,10 @@ export default function createGroundMarks(context: ThreeContext): ThreePart {
 				isNear = !!middle && ground.isNear(middle.x, middle.z, Reach[quality]);
 			}
 
-			if (isNear && !kit && !isLoading) {
+			const isWet = !!context.shore?.isOn();
+			const isNeeded = isNear || isWet;
+
+			if ((isNeeded && !kit || isWet && wet !== context.shore) && !isLoading) {
 				load();
 			}
 
@@ -210,8 +228,8 @@ export default function createGroundMarks(context: ThreeContext): ThreePart {
 				return;
 			}
 
-			if (isNear !== isOn) {
-				turn(isNear);
+			if (isNeeded !== isOn) {
+				turn(isNeeded);
 			}
 
 			if (!isOn) {
@@ -225,7 +243,14 @@ export default function createGroundMarks(context: ThreeContext): ThreePart {
 				land.material = isOpen ? lands.open : lands.closed;
 			}
 
-			context.wearSurface(surface, middle.x, middle.z, Reach[quality]);
+			// from the air only the sea leaves something
+			const {x, z} = middle ?? {x: camera.position.x + pivot.x, z: camera.position.z + pivot.y};
+
+			context.wearSurface(surface, x, z, isWet ? WetReach : Reach[quality]);
+
+			if (!middle) {
+				return;
+			}
 
 			if (origin.x !== pivot.x || origin.y !== pivot.y) {
 				Object.assign(origin, {x: pivot.x, y: pivot.y});

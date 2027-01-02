@@ -1,4 +1,4 @@
-import {chooseSea, SeaConfig as sea} from "./seaState";
+import {chooseSea, isSurfWanted, SeaConfig as sea} from "./seaState";
 
 describe('which sea there is (#1293)', () => {
 	it('is the one of config.json, or the one the address asks for', () => {
@@ -30,5 +30,24 @@ describe('which sea there is (#1293)', () => {
 		}
 
 		expect(sea.most).toBeLessThanOrEqual(5);
+	});
+});
+
+describe('whether waves come ashore (#1400)', () => {
+	it('is so on computers, and on phones only once they were measured', () => {
+		expect(sea.surf).toMatchObject({on: true, phone: false});
+		expect(isSurfWanted('', sea, false)).toBe(true);
+		expect(isSurfWanted('?sea=big', sea, false)).toBe(true);
+		expect(isSurfWanted('', sea, true)).toBe(false);
+		expect(isSurfWanted('?surf=phone', sea, true)).toBe(true);
+		expect(isSurfWanted('', {...sea, surf: {...sea.surf, phone: true}}, true)).toBe(true);
+	});
+
+	it('goes by the address too, and never without a sea', () => {
+		expect(isSurfWanted('?surf=off', sea, false)).toBe(false);
+		expect(isSurfWanted('?sea=off&surf=phone', sea, false)).toBe(false);
+		// the waves of a phone
+		expect(isSurfWanted('?sea=big,light', sea, false)).toBe(false);
+		expect(isSurfWanted('', {...sea, surf: {...sea.surf, on: false}}, false)).toBe(false);
 	});
 });

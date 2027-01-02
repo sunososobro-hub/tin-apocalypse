@@ -70,6 +70,12 @@
 	],
 	"sea": {
 		"on": true, "live": true, "state": "medium", "most": 4.5,
+		"surf": {
+			"on": true, "phone": false,
+			"bed": [[0, 0.15], [3, 0.45], [20, 3], [60, 7], [120, 16]], "rise": [[0, -0.15], [2, 0.05], [20, 2.6]], "calm": [6, 24], "runUp": 16,
+			"look": {"foam": 1, "drops": 1, "soak": 1, "drySeconds": 20, "clearness": 2, "fade": 10, "hitForce": 0.12},
+			"sound": {"least": 0.15, "gap": 1.1, "near": 12}
+		},
 		"states": {
 			"calm": {"windSpeed": 3, "windFrom": 30, "fetch": 60, "swellHeight": 0.3, "swellPeriod": 6, "swellFrom": 75},
 			"medium": {"windSpeed": 7, "windFrom": 30, "fetch": 80, "swellHeight": 0.8, "swellPeriod": 7.5, "swellFrom": 75},

@@ -24,13 +24,14 @@ import {getBankGround} from './bankGround';
 import {getGlassLight, getGlassShare} from "~/app/three/houseGlass";
 import {createWindowPanes} from "~/app/three/windowPanes";
 import {isLeafSeen} from './sightClear';
-import {GroundMarks, layOnSnow} from './snow';
+import {GroundMarks, layOnSnow, SnowedGround} from './snow';
 import {getRock} from './rock';
 import type SnowCover from './SnowCover';
 import {getSteepGround, isTooSteepToPave} from './steepGround';
 import {getIslandGround} from './islandGround';
 import {getSeaSurface, getStream, getWaterSurface} from "~/app/three/waterSurface";
 import {getSeaRoom, getWaveDepth, WavesFrom} from "~/app/three/seaDepth";
+import {canSurf, getSurfRoomBelow, getSurfShare, getSurfWater} from "~/app/three/surfPlace";
 import {getWaterBank} from "~/app/three/waterBank";
 import {getFarSea} from "~/app/three/farSea";
 import {paintSideWall} from './wallWear';
@@ -169,7 +170,38 @@ interface Surface {
 	light?: any;
 	/** Lies over it, already in linear color */
 	forest?: ForestLand;
+	/** Less than 1 only where what lies below is seen */
+	opacity?: any;
 }
+
+/** What `surf.ts` knows of its water */
+export interface SurfWater {
+	/** From where it lies still */
+	offset: any;
+	/** Of partmoor's `createSurf` */
+	waves: any;
+	/** Elsewhere the sea of the tiles is drawn */
+	isSeen: any;
+	/** 0 to 1: how much of it is the surf's, which one sees the sand through */
+	share: any;
+	/** 0 to 1: it ends softly on the sand */
+	edge: any;
+	/** Meters to the land */
+	shore: any;
+}
+
+/** Meters of the picture of sand, as on the beaches of the map (`groundMaterials.ts`) */
+const SandPicture = 12;
+/** And its average */
+const SandColor = [0.643, 0.557, 0.42];
+/** That of soil in LandPictures, with its normals after it: meters, and how light it is on average */
+const Soil = {layer: 2, size: 1.7, light: 0.34};
+
+const Green = [
+	ProjectedTextures.Grass, ProjectedTextures.Garden, ProjectedTextures.ManicuredGrass, ProjectedTextures.Soil, ProjectedTextures.ForestFloor
+];
+/** What grows, or the earth for it */
+const isGreen = (id: any): any => Green.map(green => id.equal(green)).reduce((any, one) => any.or(one));
 
 /** White, red and yellow paint */
 const isPaint = (id: any): any => id.greaterThan(ProjectedTextures.RoadPaint - 0.5).and(id.lessThan(ProjectedTextures.YellowPaint + 0.5));
@@ -208,7 +240,7 @@ function setSurface(material: any, getSurface: () => Surface, scale: {roughness:
 			return vec4(mix(toLinear(surface.color), color, amount), 1);
 		}
 
-		return vec4(toLinear(surface.color), 1);
+		return vec4(toLinear(surface.color), surface.opacity ?? 1);
 	})();
 	if (mirrors) {
 		material.emissiveNode = light;
@@ -432,6 +464,28 @@ export default class MapMaterials {
 		return material;
 	}
 
+	/** The sea where it comes ashore (#1400, `surf.ts`), and all around it the same as `createSea` */
+	public createSurf(at: any, {offset, waves, isSeen, share, edge, shore}: SurfWater): any {
+		const material = new THREE.MeshStandardNodeMaterial({
+			transparent: true, blending: THREE.CustomBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2
+		});
+		const vAt = varying(at);
+
+		material.positionNode = vec3(at.x, 0, at.y).add(offset);
+
+		setSurface(material, () => {
+			Discard(isSeen.not());
+
+			const water = getSeaSurface(
+				this.pictures.water, vAt.add(this.view.patternOffset), this.view.time, MaterialScale.water.normal, this.getSky(), shore, waves
+			);
+
+			return {...water, opacity: edge.mul(mix(1, water.opacity, share))};
+		}, MaterialScale.water, true);
+
+		return material;
+	}
+
 	/** Where the corners of the land are and nothing else, for its depth alone (`seenOnce.ts`) */
 	public get landPosition(): any {
 		return Fn(() => {
@@ -452,11 +506,17 @@ export default class MapMaterials {
 		const vSlope = varyingProperty('vec2', 'vSlope');
 		const vPlace = varyingProperty('vec2', 'vPlace');
 		const vHeight = varyingProperty('float', 'vHeight');
-		const getSnow = layOnSnow(material, this.snow, marks);
+		const vSurf = varyingProperty('vec2', 'vSurf');
+		// no snow lies on a shore, and with the pictures of both there are more than a shader may have (16)
+		const getSnow = layOnSnow(material, this.snow, marks?.soak ? null : marks);
 
 		material.positionNode = Fn(() => {
 			const corner = positionGeometry.toVar();
 			const {xz, shape} = this.shape.getGroundCorner(ivec2(corner.xz), int(corner.y));
+
+			if (marks?.soak) {
+				vSurf.assign(getSurfWater(xz).xy);
+			}
 
 			vSlope.assign(shape.yz);
 			vPlace.assign(xz);
@@ -571,6 +631,12 @@ export default class MapMaterials {
 				seen.mulAssign(bank.amount.oneMinus().mul(rock.amount.oneMinus()).mul(steepness.oneMinus()).mul(meadow ? meadow.amount.oneMinus() : 1));
 				normal.assign(tilt(normal, close.slope.mul(seen).negate()));
 				roughness.assign(mix(roughness, close.wetRoughness(roughness), seen));
+			}
+
+			const washed = marks?.soak?.({color, roughness, normal}, vPlace, vSurf, up, () => this.getBareSand(ground, up));
+
+			if (washed) {
+				forest.amount = forest.amount.mul(washed.oneMinus());
 			}
 
 			const snow = getSnow({color, roughness, normal}, vPlace, vHeight, up, ground, forest.amount);
@@ -700,6 +766,32 @@ export default class MapMaterials {
 		return material;
 	}
 
+	/** That of the map's beaches */
+	private getSand(place: GroundPlace, up: any): SnowedGround {
+		const {texture: map, table} = this.pictures.ground;
+		const [color, normal] = table[ProjectedTextures.Sand - 1];
+
+		return {
+			color: groundTexture(map, color, place, SandPicture).rgb, roughness: float(0.95),
+			normal: tilt(up, groundTexture(map, normal, place, SandPicture).xy.mul(2).sub(1).mul(MaterialScale.ground.normal))
+		};
+	}
+
+	/**
+	 * The same color out of the picture of soil, which the land reads anyway: with the one of sand, the waves and the ground close by it would have
+	 * more pictures than a shader may (16)
+	 */
+	private getBareSand(place: GroundPlace, up: any): SnowedGround {
+		const {texture: map} = this.pictures.land;
+		const grain = groundTexture(map, Soil.layer, place, Soil.size).rgb.dot(vec3(0.3, 0.6, 0.1)).div(Soil.light);
+		const dune = groundNoise(place.at.div(7).add(3)).mul(0.6).add(groundNoise(place.at.div(1.9).add(51)).mul(0.4));
+
+		return {
+			color: vec3(...SandColor).mul(mix(1, grain, 0.3)).mul(mix(0.92, 1.08, dune)), roughness: float(0.95),
+			normal: tilt(up, groundTexture(map, Soil.layer + 1, place, Soil.size).xy.mul(2).sub(1).mul(MaterialScale.terrain.normal).mul(0.6))
+		};
+	}
+
 	/** As `surface`, with what has trodden on it */
 	public createSurface(marks: GroundMarks): any {
 		return this.createOnGround('surface', marks);
@@ -720,6 +812,7 @@ export default class MapMaterials {
 		const vSlope = varyingProperty('vec2', 'vSlope');
 		const vPlace = varyingProperty('vec2', 'vPlace');
 		const vHeight = varyingProperty('float', 'vHeight');
+		const vSurf = varyingProperty('vec2', 'vSurf');
 		const getSnow = kind === 'surface' ? layOnSnow(material, this.snow, marks) : null;
 
 		material.positionNode = Fn(() => {
@@ -740,7 +833,11 @@ export default class MapMaterials {
 					vHeight.assign(shape.x);
 				}
 
-				const onGround = positionGeometry.y.add(shape.x);
+				if (marks?.soak) {
+					vSurf.assign(getSurfWater(xz).xy);
+				}
+
+				const onGround = positionGeometry.y.add(kind === 'surface' && canSurf() ? shape.x.sub(getSurfRoomBelow(xz)) : shape.x);
 				const height = kind === 'water' ? select(
 					positionGeometry.y.greaterThan(SeaLevelFlag / 2),
 					this.shape.getSeaHeight(positionGeometry.y.sub(SeaLevelFlag), xz, shape.x), onGround
@@ -785,6 +882,11 @@ export default class MapMaterials {
 
 					// The waves are drawn there instead (`seaWaves.ts`)
 					Discard(isSea.greaterThan(0.5).and(getWaveDepth(vPlace, view.camera).greaterThan(WavesFrom)));
+
+					if (canSurf()) {
+						// and there, with the bank of a stream that runs into it. The two do not meet the land along the same line: a ragged end, no straight one
+						Discard(getSurfShare(vPlace).greaterThan(groundNoise(at.div(1.3)).mul(0.5)));
+					}
 
 					return light(this.getWater(at, id, isSea, up));
 				}
@@ -908,6 +1010,7 @@ export default class MapMaterials {
 				color.mulAssign(vec3(...ConcreteTint).mul(mix(1, yard.z, 0.6)).mul(groundNoise(at.div(6)).mul(0.14).add(0.93)));
 			});
 
+			marks?.soak?.({color, roughness, normal}, vPlace, vSurf, up, () => this.getSand(place, up), select(isGreen(select(isFringe, id.sub(FringeFlag), id)), 1, 0));
 			// Rock and grass that the map has up there
 			marks?.lay('sand', {color, roughness, normal}, vPlace, place.pixel,
 				select(select(isFringe, id.sub(FringeFlag), id).equal(ProjectedTextures.Sand), 1, 0));

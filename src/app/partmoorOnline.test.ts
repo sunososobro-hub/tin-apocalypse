@@ -53,3 +53,18 @@ test('the released partmoor and the reviewed pin have every part the game uses',
 		expect({release, complete: complete(local, load(got.map(part => part.answer.body)))}).toEqual({release, complete: true});
 	}
 }, 120000);
+
+test('and the part that is only fetched by the sea (#1400)', () => {
+	const manifest = read(Raw + 'main/versions.json');
+
+	for (const release of new Set([Pin, ...(manifest ? [pickRelease(JSON.parse(manifest.body))] : [])])) {
+		const answer = read(Raw + release + '/dist/surf.js');
+
+		if (!answer) return console.warn('partmoor not reachable, release not checked');
+		expect({release, status: answer.status}).toEqual({release, status: 200});
+
+		const {createSurf, surfSheet, surfSheetAt} = load([answer.body]);
+
+		expect([createSurf, surfSheet, surfSheetAt].map(part => typeof part)).toEqual(['function', 'function', 'function']);
+	}
+}, 120000);

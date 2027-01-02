@@ -2,12 +2,16 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import '../../../partmoor/sea/seawaves.js';
 import Config from "~/app/Config";
+import evaluateParts from "~/app/partmoorEvaluate";
+import {fetchPart} from "~/app/partmoorRelease";
 import SceneSystem from "~/app/systems/SceneSystem";
 import TerrainSystem from "~/app/systems/TerrainSystem";
 import type Tile from "~/app/objects/Tile";
 import {isPhone} from "~/app/three/engineChoice";
 import type {ThreeContext, ThreePart} from "~/app/three/parts";
 import {getLandDistance, getWaveDepth, getWayOut, readWaveDepth, SeaDepth, WaveReach} from "~/app/three/seaDepth";
+import {canSurf} from "~/app/three/surfPlace";
+import type {ShoreSurf, ShoreTiles} from "~/app/three/surf";
 import {FieldSide, readSeaField, SeaField, SeaTile, workSeaField} from "~/lib/scenery/seaField";
 import {createSeaReport} from "~/app/world/weather/seaReport";
 import {isUnderSea, setSeaWaves} from "~/lib/scenery/seaLift";
@@ -33,6 +37,8 @@ const Drift = 120;
 const High = [700, 1200];
 /** Meters. Open sea of which there is no tile: as in farSea.ts */
 const Highest = 0.5;
+/** Map units from a place to where the sea is looked for, to have the surf ready */
+const Nearby = [0, 30, 60, 85].flatMap(away => Array.from({length: away ? 8 : 1}, (_, i) => [Math.cos(i * Math.PI / 4) * away, Math.sin(i * Math.PI / 4) * away]));
 /** After the water of all tiles and what lies on the ground */
 const Order = 100;
 
@@ -64,6 +70,9 @@ export default function createSeaWaves(context: ThreeContext): ThreePart {
 	let sinceLook = Look;
 	/** What the field was last asked for */
 	let asked = {x: Infinity, z: Infinity, tiles: ''};
+	const tiles: ShoreTiles = new Map();
+	let surf: ShoreSurf = null;
+	let isLoading = false;
 
 	const isOpenSea = (x: number, z: number): boolean => {
 		const heights = systemManager.getSystem(TerrainSystem).terrainHeightProvider;
@@ -108,6 +117,27 @@ export default function createSeaWaves(context: ThreeContext): ThreePart {
 		}, {order: 0, key: 'sea field'});
 	};
 
+	/** A shore that the surf reaches, from a place of the map */
+	const isBySea = (x: number, z: number): boolean => field?.hasSea && Nearby.some(([dx, dz]) => readSeaField(field, x + dx, z + dz) > 0);
+
+	/** Loaded with the first shore */
+	const load = async (): Promise<void> => {
+		isLoading = true;
+
+		try {
+			const {partmoorSource} = globalThis as {partmoorSource?: string};
+			const [{default: createShoreSurf}, {parts, ...part}] = await Promise.all([
+				import('./surf'), fetchPart('surf', partmoorSource, fetch.bind(globalThis), evaluateParts)
+			]);
+
+			Object.assign(Partmoor, part);
+			surf = createShoreSurf(context, tiles, isBySea);
+		} catch (e) {
+			// the sea stays as it is, and is not asked again
+			console.warn('No waves come ashore', e);
+		}
+	};
+
 	const create = (): void => {
 		const phone = isPhone();
 		const {position, spacing, index} = Partmoor.seaSheet({...phone ? Sheet.phone : Sheet.computer, far: WaveReach});
@@ -146,6 +176,16 @@ export default function createSeaWaves(context: ThreeContext): ThreePart {
 	});
 
 	return {
+		addTile(tile, _, pieces): void {
+			if (canSurf()) {
+				tiles.set(tile, {tile, pieces});
+			}
+		},
+
+		removeTile(tile): void {
+			tiles.delete(tile);
+		},
+
 		update(deltaTime: number): void {
 			const {camera, pivot} = context;
 
@@ -184,6 +224,15 @@ export default function createSeaWaves(context: ThreeContext): ThreePart {
 				sea.seconds -= deltaTime;
 				sea.update(deltaTime, camera.position.x, camera.position.z);
 				passed = deltaTime;
+			}
+
+			if (canSurf() && !isLoading && isSeen && isBySea(camera.position.x + pivot.x, camera.position.z + pivot.y)) {
+				load();
+			}
+
+			// it draws all of the sea while it is there
+			if (surf?.update(deltaTime, sea, isSeen && risen === 1)) {
+				mesh.visible = false;
 			}
 		},
 

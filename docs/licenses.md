@@ -15,6 +15,8 @@
 | `colors.json`、其他程式 | Streets GL 與本專案 | MIT（`LICENSE` 保留） | 可，附聲明 |
 | `partmoor/` | 自家；內含 nipplejs 1.0.4；`water` 的 `clearWaterNodes` 移植自 Cozywater（聲明在 `partmoor/NOTICE`） | MIT | 可，附聲明 |
 | `partmoor/look/concrete.js` 的近景立體（水泥 `concreteClose`，#1375；土 `soilClose`、柏油 `asphaltClose`、路磚和石板 `pavingClose`、碎石和道碴 `gravelClose`，#1420；共用的 `createConcreteGrit`） | 改寫自 [GroundsJS](https://github.com/maxliebscher/GroundsJS) `8313d356eb0eb00d8fe7a4a8529641349895d24f`，只有程式，沒有收它的貼圖、字型、影片、圖片；改了什麼寫在 partmoor 的原始檔開頭。聲明在 `partmoor/look/NOTICE`，全文在 `partmoor/look/groundsjs.LICENSE`，網站上是 `/licenses/groundsjs.txt`。遊戲執行時算出來的顆粒圖也是它的衍生物，**不可以放進 meshmoor**（整庫 CC0） | Apache-2.0，Copyright 2026 Max Liebscher | 可，附聲明和全文 |
+| `partmoor/sea/seawaves.js`（會起伏的海） | 移植自 [web-ocean](https://github.com/Noniv/web-ocean) `a07c7fd`，改寫過。聲明在 `partmoor/sea/NOTICE` | MIT，Copyright (c) 2026 Maksymilian Dendura | 可，附聲明 |
+| partmoor 的 `surf`（浪拍岸，#1400；不在這個庫，走到海邊才從線上版載入） | 移植自 [three-waterworks](https://github.com/voyager-so/three-waterworks) `30473b0` 的海岸部分，改寫過，泡沫的圖是執行時算的。聲明在檔頭和 `partmoor/NOTICE` | MIT（原作 MIT 或 Apache-2.0 擇一），Copyright (c) 2026 three-waterworks contributors | 可，附聲明 |
 | `abyssal-garden/` | [Noniv/abyssal-garden](https://github.com/Noniv/abyssal-garden) `a596354`，原樣整包（#1118），打包時改它的載入方式（`abyssal-garden/README.md`）；`bridge/` 是自己的 | MIT，Copyright (c) 2026 Maksymilian Dendura | 可，附聲明 |
 | `mapmoor/` | 自家；路面材質規則源自 Streets GL（聲明在 `mapmoor/NOTICE`），沒有別的套件 | MIT | 可，附聲明 |
 | Google Fonts 的 Inter（`src/index.html` 連外） | Google | SIL OFL 1.1 | 可 |

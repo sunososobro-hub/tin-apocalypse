@@ -553,6 +553,18 @@ export default class ControlsSystem extends System {
 		return this.snorkel?.isIn ?? false;
 	}
 
+	/** In water too deep to stand in */
+	public get isAfloat(): boolean {
+		return this.snorkel?.isAfloat ?? false;
+	}
+
+	/** A wave has come ashore (#1400). @param loud 0 to 1 */
+	public hearWave(x: number, z: number, loud: number): void {
+		if (this.walkState === 'walking') {
+			this.walkSounds.wave({x, z}, loud, {...this.personPosition, yaw: this.walkYaw});
+		}
+	}
+
 	/** Out of the garden under water (#1118): afloat, and not looking down so far that the face goes in again */
 	public comeUp(): void {
 		this.snorkel?.comeUp();

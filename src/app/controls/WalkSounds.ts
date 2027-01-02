@@ -21,6 +21,8 @@ const MaxStep = 5;
 const RiverLookPeriod = 0.5;
 /** Water no higher than this is the sea or a river's mouth, which do not babble */
 const SeaHeight = 0.5;
+/** So long after a wave was heard coming ashore none is played by chance, seconds */
+const WaveMemory = 60;
 /** How much of the river is heard under a roof */
 const IndoorRiver = 0.3;
 
@@ -34,6 +36,8 @@ export default class WalkSounds {
 	private riverVolume: number = 0;
 	private isBySea: boolean = false;
 	private readonly ambience = createAmbience();
+	/** Seconds since one was seen and heard, see `wave` */
+	private sinceWave: number = Infinity;
 	private readonly breathing = createBreathing();
 	/** What weighs on the player besides running; null for one who breathes no more */
 	private strain: Strain = {chased: false, hurt: false, tired: false, low: false};
@@ -156,6 +160,18 @@ export default class WalkSounds {
 		}
 	}
 
+	/** A wave that comes ashore somewhere around (#1400). From then on none is heard that nobody sees */
+	public wave(at: {x: number; z: number}, loud: number, me: {x: number; z: number; yaw: number}): void {
+		const scale = MathUtils.getMercatorScaleFactor(MathUtils.meters2degrees(me.x, me.z).lat);
+
+		this.sinceWave = 0;
+
+		if (!this.indoors) {
+			this.sounds.ear(me.x / scale, me.z / scale, Math.cos(me.yaw), Math.sin(me.yaw));
+			this.sounds.voice('wave_slap', {x: at.x / scale, z: at.z / scale}, loud);
+		}
+	}
+
 	public setStrain(strain: Strain): void {
 		this.strain = strain;
 	}
@@ -192,7 +208,9 @@ export default class WalkSounds {
 		this.updateRiver(deltaTime, x, z, isIndoors);
 		const around = !isIndoors && this.ambience(deltaTime, this.isBySea);
 
-		if (around) {
+		this.sinceWave += deltaTime;
+
+		if (around && (around !== 'wave_slap' || this.sinceWave > WaveMemory)) {
 			this.sounds.cue(around);
 		}
 

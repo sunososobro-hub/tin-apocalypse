@@ -1,4 +1,4 @@
-import {choosePartmoor, complete, fetchRelease, PartmoorBundle, pickRelease, Pin} from './partmoorRelease';
+import {choosePartmoor, complete, fetchPart, fetchRelease, PartmoorBundle, pickRelease, Pin} from './partmoorRelease';
 
 const local: PartmoorBundle = {parts: {a: 'old', b: 'older'}, draw: (): number => 1, data: {}};
 const online: PartmoorBundle = {parts: {a: 'new', b: 'new'}, draw: (): number => 2, data: {}};
@@ -71,6 +71,24 @@ test('slow network or evaluation cannot hold up entry or replace the fallback la
 	const good = (async (): Promise<Response> => response({tiecuo: sha})) as typeof fetch;
 	expect(await choosePartmoor(local, good, () => new Promise(resolve => setTimeout(() => resolve(online), 30)), 10))
 		.toEqual({bundle: local, source: 'local'});
+});
+
+test('a part fetched later is that of the release the game runs with, or nothing', async () => {
+	const urls: string[] = [];
+	const ask = (ok: boolean): typeof fetch => (async (url: string): Promise<Response> => {
+		urls.push(url);
+		return {ok, status: ok ? 200 : 503, text: async () => 'code'} as Response;
+	}) as unknown as typeof fetch;
+	const surf = {parts: {surf: '1'}, createSurf: (): void => undefined};
+	const evaluate = async (): Promise<typeof surf> => surf;
+
+	expect(await fetchPart('surf', 'a'.repeat(40), ask(true), evaluate)).toBe(surf);
+	expect(urls[0]).toBe(`https://cdn.jsdelivr.net/combine/gh/sunososobro-hub/partmoor@${'a'.repeat(40)}/dist/surf.js`);
+	// the bundled copies are those of the pin
+	await fetchPart('surf', 'local', ask(true), evaluate);
+	expect(urls[1]).toContain(`@${Pin}/dist/surf.js`);
+	await expect(fetchPart('surf', 'local', ask(false), evaluate)).rejects.toThrow('503');
+	await expect(fetchPart('surf', 'local', ask(true), async () => ({parts: {}}))).rejects.toThrow('no surf');
 });
 
 test('all map side-effect imports are preloaded before the app evaluates', () => {

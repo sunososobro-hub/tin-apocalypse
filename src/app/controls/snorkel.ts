@@ -48,6 +48,10 @@ export class Snorkel implements Swimmer {
 		return this.state !== null;
 	}
 
+	public get isAfloat(): boolean {
+		return this.state?.afloat ?? false;
+	}
+
 	public get pace(): number {
 		return !this.state ? 1 : this.state.afloat ? SnorkelConfig.swimPace : SnorkelConfig.wadePace;
 	}

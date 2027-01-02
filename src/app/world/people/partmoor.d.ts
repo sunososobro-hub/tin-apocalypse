@@ -172,6 +172,36 @@ interface PartmoorSea {
 	dispose(): void;
 }
 
+/** Numbers of partmoor's `surf` */
+interface PartmoorSurfLook {
+	foam?: number;
+	drops?: number;
+	soak?: number;
+	drySeconds?: number;
+	clearness?: number;
+	fade?: number;
+	hitForce?: number;
+	sun?: number[];
+	sunColor?: number[];
+	skyColor?: number[];
+}
+
+/** partmoor's `surf`: waves that break on a beach */
+interface PartmoorSurf {
+	readonly tier: 'full' | 'phone' | 'light';
+	readonly object: any;
+	/** 0 to 1: how much of it is there yet */
+	readonly ready: number;
+	set(next: PartmoorSurfLook): PartmoorSurf;
+	setOrigin(x: number, z: number): void;
+	update(seconds: number, x: number, z: number, whole?: boolean): void;
+	groundChanged(): void;
+	takeHits(): {x: number; z: number; force: number; loud: number}[];
+	waves(input: {at: any; waterDepth?: any; shore?: any; spacing?: any}): Record<'offset' | 'slope' | 'normal' | 'foam' | 'roughness' | 'lather' | 'glow' | 'depth' | 'share' | 'edge' | 'through', any>;
+	ground(at: any): Record<'wet' | 'film' | 'bubbles' | 'depth', any>;
+	dispose(): void;
+}
+
 /** partmoor's `weather`: what a real place has now, by the names of `fallback` */
 interface PartmoorReport<T> {
 	/** Always the same object, gliding to `target` */
@@ -629,6 +659,10 @@ declare const Partmoor: {
 	createSeaWaves(three: any, tsl: any, options: {renderer?: any; tier?: 'auto' | 'full' | 'light'; north?: number[]} & PartmoorSeaState): PartmoorSea;
 	SEA_WAVES: {shoreWidth: number};
 	seaSheet(options?: {near?: number; far?: number; around?: number}): {position: Float32Array; spacing: Float32Array; index: Uint32Array};
+	/** The waves that come ashore (`surf`), see three/surf.ts */
+	createSurf(three: any, tsl: any, options: {renderer: any; sea: PartmoorSea; ground: (x: number, z: number) => number; tier?: string} & PartmoorSurfLook): PartmoorSurf;
+	surfSheet(options: {tier: string; rim?: number; far?: number}): {position: Float32Array; spacing: Float32Array; index: Uint32Array};
+	surfSheetAt(x: number, z: number, options: {tier: string; origin?: number[]}): [number, number];
 	/** The picture it reads: size x size x 4 bytes */
 	rippleNoise(size?: number): Uint8Array;
 	/** TSL ground functions (`ground`); the game hands in three/tsl. Forwarded by three/groundNodes.ts */
@@ -834,6 +868,8 @@ declare const Partmoor: {
 	sendChangedAttributes(backend: any): boolean;
 	sendChangedNumbers(backend: any): boolean;
 	keepShaders(renderer: any): (() => number) | null;
+	/** New kinds of things seen in the same frame come one after the other in the next ones. Null when three.js has changed inside */
+	spreadShaders(renderer: any, options?: {ms?: number; frame?: () => number}): (() => number) | null;
 	buildShadersBeside(renderer: any): boolean;
 	createQuality(options: {
 		maxLevel: number;

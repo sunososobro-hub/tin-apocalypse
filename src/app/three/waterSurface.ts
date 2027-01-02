@@ -23,6 +23,8 @@ export interface Water {
 	normal: any;
 	/** The mirrored sky, linear */
 	light: any;
+	/** Less than 1 where the bed is seen through it: only for waves that come ashore */
+	opacity?: any;
 }
 
 /** The ripples that `getWaterSurface` reads: worked out, not loaded */

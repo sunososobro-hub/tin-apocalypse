@@ -3,7 +3,7 @@
 在雲蓮島下水時（電腦和手機，要有 WebGPU）進去的水下世界。
 
 - `source/`：原樣複製自 https://github.com/Noniv/abyssal-garden commit `a596354eff400d458bc2aeb9bdf5e0a9734b2bcf`，**一個字都不改**。MIT License, Copyright (c) 2026 Maksymilian Dendura（`LICENSE`）。
-- `bridge/`：我們的。`page.js` 在打包時（`webpack.config.js`）把他的程式和下面幾個檔拼成 `build/garden/index.html`，授權全文和「有改過」放在頁首。
+- `bridge/`：我們的。`page.js` 在打包時（`webpack.config.js`）把他的程式和下面幾個檔拼成 `build/garden/index.html`，授權全文和「有改過」放在頁首。打包時再把整支程式壓小（`shrinkPage`，他自己出貨也是這樣），少 26 KB 下載；著色器和 worker 的程式是字串，逐字不變，長出來的世界和手機存的那份照用。
   - `before.js`：放在他的程式前面。停住畫面、關掉時放手、分段的節拍、叫出 worker、記每段秒數。
   - `main.js.patch.js`：打包時對他的 `main.js` 做的替換，**改了哪些都在這個檔**。只改怎麼準備，不改畫面（例外是畫魚那一行交給 `life.js`）。找不到要換的地方就打包失敗。
   - `grow.js`：兩個 worker，一個做大件模型、一個長出海底和上面的東西。內容是他的 `math.js`、`world.js` 加上從 `main.js` 切出來的三段；
