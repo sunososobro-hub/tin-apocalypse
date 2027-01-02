@@ -1,11 +1,11 @@
-// Traffic on motorways and their ramps (#1438). They are not in the lane graph yet, so a vehicle goes along the pieces of road
-// that lie end to end, over the borders of the tiles too. It does not turn off or change lanes: that comes with #1439, which can
-// take `getCruise` and `getSafeSpeed` from here. Pure numbers: no drawing. What one tunes is `tuning.traffic` of config.json
+// Traffic on motorways and their ramps (#1438) where there is no lane graph: outside of Taiwan. A vehicle goes along the pieces of
+// road that lie end to end, over the borders of the tiles too, and does not turn off. In Taiwan they are on lanes (#1439): that is
+// freeFlow.ts, and takes the speeds from here. Pure numbers: no drawing. What one tunes is `tuning.traffic` of config.json
 // 自己寫 traffic：partmoor 沒有車流零件，這裡接的是這款遊戲的車種、撞車和上車
 import {CarKinds} from './cars';
-import {Footprint, isSameWay} from './footprint';
 import type {Level} from './laneTraffic';
-import {createLane, createVehicle, Lane, place, Placed, RoadLine, StopGap, Vehicle} from './traffic';
+import RoadObstacles, {Box, getBox, getWay, isInBox, Obstacles, project} from './roadObstacles';
+import {createLane, createVehicle, getSpacing, Lane, place, Placed, RoadLine, StopGap, Vehicle} from './traffic';
 import {Tuning} from './tuning';
 
 /** A tile, in map units: its corner and its roads */
@@ -42,20 +42,7 @@ export interface Stretch extends Lane {
 	gap: number;
 }
 
-type Box = [minX: number, minZ: number, maxX: number, maxZ: number];
 type Boxed = RoadLine & {box: Box};
-
-/** In the way on a piece of road */
-interface Obstacle {
-	/** Meters along it, and to the right of its middle */
-	s: number;
-	aside: number;
-	/** Half of it along the road and half across, meters */
-	long: number;
-	wide: number;
-	/** m/s along the road */
-	speed: number;
-}
 
 /** Widths of a lane on the map, meters */
 const LaneWidth = 3;
@@ -112,7 +99,7 @@ export function getSafeSpeed(room: number, ahead: number): number {
 }
 
 /** How far ahead one has to look at that speed, meters */
-const getForesight = (speed: number): number => speed * speed / (2 * Tuning.traffic.motorwayBrake) + speed * (Tuning.traffic.motorwayGap + 1) + 20;
+export const getForesight = (speed: number): number => speed * speed / (2 * Tuning.traffic.motorwayBrake) + speed * (Tuning.traffic.motorwayGap + 1) + 20;
 
 /** In the middle of a lane: of three and more the second from the right, whose place hardly changes where one is added or ends */
 function getAside(width: number, oneway: boolean): number {
@@ -162,60 +149,6 @@ export function clipLine(points: [number, number][], x: number, z: number, size:
 	return pieces;
 }
 
-const getWay = ([ax, az]: [number, number], [bx, bz]: [number, number]): [number, number] => {
-	const length = Math.hypot(bx - ax, bz - az) || 1;
-
-	return [(bx - ax) / length, (bz - az) / length];
-};
-
-function getBox(points: [number, number][]): Box {
-	const [xs, zs] = [points.map(([x]) => x), points.map(([, z]) => z)];
-
-	return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
-}
-
-const isInBox = ([minX, minZ, maxX, maxZ]: Box, x: number, z: number, margin: number): boolean => (
-	x > minX - margin && z > minZ - margin && x < maxX + margin && z < maxZ + margin
-);
-
-/**
- * The nearest place of a line to a point, map units: how far along, how far to the right, how far off, and which way the line goes there.
- * Asked for everybody around in every frame: nothing is made on the way
- */
-function project(points: [number, number][], x: number, z: number): {along: number; aside: number; off: number; dx: number; dz: number} {
-	let [nearest, before, at, along] = [Infinity, 0, 1, 0];
-
-	for (let i = 1, sum = 0; i < points.length; i++) {
-		const ax = points[i - 1][0];
-		const az = points[i - 1][1];
-		const wx = points[i][0] - ax;
-		const wz = points[i][1] - az;
-		const square = wx * wx + wz * wz;
-
-		if (square > 0) {
-			const length = Math.sqrt(square);
-			const t = Math.max(0, Math.min(1, ((x - ax) * wx + (z - az) * wz) / square));
-			const ox = ax + wx * t - x;
-			const oz = az + wz * t - z;
-			const off = ox * ox + oz * oz;
-
-			if (off < nearest) {
-				nearest = off;
-				at = i;
-				before = sum;
-				along = length * t;
-			}
-
-			sum += length;
-		}
-	}
-
-	const [ax, az] = points[at - 1];
-	const [dx, dz] = getWay(points[at - 1], points[at]);
-
-	return {along: before + along, aside: (z - az) * dx - (x - ax) * dz, off: Math.sqrt(nearest), dx, dz};
-}
-
 export default class HighwayTraffic {
 	/** Of every tile there has been: what somebody took from there is gone */
 	private readonly tiles: Map<string, {stretches: Stretch[]; roads: readonly Boxed[]}> = new Map();
@@ -226,8 +159,7 @@ export default class HighwayTraffic {
 	/** What one sees, with its vehicles */
 	public near: Stretch[] = [];
 	private readonly speeds: WeakMap<Vehicle, number> = new WeakMap();
-	/** Where everybody else was in the last frame, for how fast they go */
-	private seen: Map<Vehicle, {x: number; z: number}> = new Map();
+	private readonly obstacles: RoadObstacles<Stretch> = new RoadObstacles();
 
 	public constructor(private readonly random: () => number = Math.random) {
 	}
@@ -441,11 +373,10 @@ export default class HighwayTraffic {
 			return;
 		}
 
-		const {motorwaySpacing} = Tuning.traffic;
 		const first = stretch.vehicles.reduce((least, vehicle) => vehicle.s < least.s ? vehicle : least, {s: Infinity, length: 0});
 		const one = createVehicle(stretch.road.rank, false, this.random, Math.floor(this.random() * 1000), true, true);
 
-		stretch.gap ||= motorwaySpacing * (0.7 + 0.6 * this.random());
+		stretch.gap ||= getSpacing('motorwaySpacing') * (0.7 + 0.6 * this.random());
 
 		const start = stretch.clear[0] + one.length / 2;
 		// as far behind the first as it would be had it come in just then, or at the start
@@ -470,7 +401,7 @@ export default class HighwayTraffic {
 	public drive(seconds: number, scale: number, isOnFoot: boolean, getLevel: (isBridge: boolean) => Level): void {
 		this.lookAtEnds();
 
-		const obstacles = this.findObstacles(seconds, scale, isOnFoot, getLevel);
+		const obstacles = this.obstacles.find(this.active, seconds, scale, isOnFoot, getLevel);
 		const all = this.active.flatMap(stretch => stretch.vehicles
 			.sort((a, b) => b.s - a.s).map((vehicle, i): [Stretch, Vehicle, Vehicle | null] => [stretch, vehicle, stretch.vehicles[i - 1] ?? null]));
 
@@ -498,82 +429,10 @@ export default class HighwayTraffic {
 		});
 	}
 
-	/** What is of no traffic, on which piece of road it is and where. What keeps to lanes of its own does not come here (#1439) */
-	private findObstacles(
-		seconds: number, scale: number, isOnFoot: boolean, getLevel: (isBridge: boolean) => Level
-	): Map<Stretch, {persons: Obstacle[]; others: Obstacle[]}> {
-		const found = new Map<Stretch, {persons: Obstacle[]; others: Obstacle[]}>();
-		const seen: HighwayTraffic['seen'] = new Map();
-
-		for (const isBridge of [false, true]) {
-			const stretches = this.active.filter(({road}) => !!road.isBridge === isBridge);
-
-			if (stretches.length === 0) {
-				continue;
-			}
-
-			const {person, others} = getLevel(isBridge);
-			const add = (x: number, z: number, body: Footprint | null, moved: [number, number]): void => {
-				for (const stretch of stretches) {
-					const margin = stretch.road.half + 3 * scale;
-
-					if (!isInBox(stretch.box, x, z, margin)) {
-						continue;
-					}
-
-					const {along, aside, off, dx, dz} = project(stretch.road.points, x, z);
-
-					// beside its end it is on the next one
-					if (off > margin || off > Math.abs(aside) + scale) {
-						continue;
-					}
-
-					const heading = Math.atan2(dx, dz);
-
-					// what drives the other way or across is on a road of its own
-					if (body && !isSameWay(body, {...body, heading}) && Math.hypot(...moved) > 1) {
-						continue;
-					}
-
-					const [cos, sin] = body ? [Math.abs(Math.cos(body.heading - heading)), Math.abs(Math.sin(body.heading - heading))] : [1, 0];
-
-					if (!found.has(stretch)) {
-						found.set(stretch, {persons: [], others: []});
-					}
-
-					found.get(stretch)[body ? 'others' : 'persons'].push({
-						s: along / scale, aside: aside / scale,
-						long: body ? (body.length * cos + body.width * sin) / 2 : 0,
-						wide: body ? (body.length * sin + body.width * cos) / 2 : 0,
-						speed: Math.max(0, moved[0] * dx + moved[1] * dz)
-					});
-				}
-			};
-
-			// whoever drives is one of the others
-			if (person && isOnFoot) {
-				add(person.x, person.z, null, [0, 0]);
-			}
-
-			for (const other of others) {
-				if (!other.vehicle.route) {
-					const last = this.seen.get(other.vehicle);
-
-					seen.set(other.vehicle, {x: other.x, z: other.z});
-					add(other.x, other.z, other, last && seconds > 0 ? [(other.x - last.x) / scale / seconds, (other.z - last.z) / scale / seconds] : [0, 0]);
-				}
-			}
-		}
-
-		this.seen = seen;
-
-		return found;
-	}
-
 	/** How fast it may go, and how many meters it has in front of it at the most */
 	private getMost(
 		stretch: Stretch, vehicle: Vehicle, before: Vehicle | null, speed: number,
-		obstacles: Map<Stretch, {persons: Obstacle[]; others: Obstacle[]}>
+		obstacles: Map<Stretch, Obstacles>
 	): [number, number] {
 		const half = vehicle.length / 2;
 		const wide = CarKinds[vehicle.kind].width / 2;

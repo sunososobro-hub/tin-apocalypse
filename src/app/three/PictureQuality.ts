@@ -35,6 +35,8 @@ export interface PictureLevel {
 	mapReach: number;
 	/** Phones only: meters from the camera to the last furniture that is drawn, seen through doors and shop windows */
 	furnitureReach: number;
+	/** Share of the vehicles on motorways */
+	highway: number;
 }
 
 /** What only the graphics card works for: these stay one level better with a fast card and a slow processor (#598) */
@@ -72,10 +74,10 @@ export const findSpared = (load: Load): Spared => Partmoor.findSpared(load);
 
 /** From the best to the lightest. Their names are those of the setting, in the same order */
 export const PictureLevels: PictureLevel[] = [
-	{name: '最高', pixels: 1, shadowDivider: 1, shadowEvery: 1, shadowReach: 1, smallestThing: 0.0015, houseReach: 1, nearReach: 1, people: 8, forest: 1, grass: 1, coarse: 1, mapReach: 1, furnitureReach: 60},
-	{name: '高', pixels: 0.9, shadowDivider: 1, shadowEvery: 2, shadowReach: 0.7, smallestThing: 0.003, houseReach: 0.8, nearReach: 0.9, people: 6, forest: 0.85, grass: 0.8, coarse: 1, mapReach: 1, furnitureReach: 45},
-	{name: '中', pixels: 0.75, shadowDivider: 2, shadowEvery: 2, shadowReach: 0.4, smallestThing: 0.005, houseReach: 0.55, nearReach: 0.75, people: 4, forest: 0.65, grass: 0.55, coarse: 2, mapReach: 0.85, furnitureReach: 28},
-	{name: '低', pixels: 0.6, shadowDivider: 2, shadowEvery: 4, shadowReach: 0.2, smallestThing: 0.009, houseReach: 0.35, nearReach: 0.6, people: 2, forest: 0.45, grass: 0.3, coarse: 4, mapReach: 0.65, furnitureReach: 16}
+	{name: '最高', pixels: 1, shadowDivider: 1, shadowEvery: 1, shadowReach: 1, smallestThing: 0.0015, houseReach: 1, nearReach: 1, people: 8, forest: 1, grass: 1, coarse: 1, mapReach: 1, furnitureReach: 60, highway: 1},
+	{name: '高', pixels: 0.9, shadowDivider: 1, shadowEvery: 2, shadowReach: 0.7, smallestThing: 0.003, houseReach: 0.8, nearReach: 0.9, people: 6, forest: 0.85, grass: 0.8, coarse: 1, mapReach: 1, furnitureReach: 45, highway: 0.95},
+	{name: '中', pixels: 0.75, shadowDivider: 2, shadowEvery: 2, shadowReach: 0.4, smallestThing: 0.005, houseReach: 0.55, nearReach: 0.75, people: 4, forest: 0.65, grass: 0.55, coarse: 2, mapReach: 0.85, furnitureReach: 28, highway: 0.85},
+	{name: '低', pixels: 0.6, shadowDivider: 2, shadowEvery: 4, shadowReach: 0.2, smallestThing: 0.009, houseReach: 0.35, nearReach: 0.6, people: 2, forest: 0.45, grass: 0.3, coarse: 4, mapReach: 0.65, furnitureReach: 16, highway: 0.75}
 ];
 
 /**
@@ -84,8 +86,8 @@ export const PictureLevels: PictureLevel[] = [
  * picture of the shadows, some of the pixels. The lighter two, where phones begin, are as they were
  */
 export const PhoneLevels: PictureLevel[] = [
-	{name: '最高', pixels: 0.85, shadowDivider: 1, shadowEvery: 2, shadowReach: 0.45, smallestThing: 0.004, houseReach: 0.7, nearReach: 0.85, people: 5, forest: 0.75, grass: 0.7, coarse: 1.5, mapReach: 1, furnitureReach: 40},
-	{name: '高', pixels: 0.8, shadowDivider: 1.5, shadowEvery: 2, shadowReach: 0.42, smallestThing: 0.0045, houseReach: 0.6, nearReach: 0.8, people: 5, forest: 0.7, grass: 0.6, coarse: 2, mapReach: 0.9, furnitureReach: 34},
+	{name: '最高', pixels: 0.85, shadowDivider: 1, shadowEvery: 2, shadowReach: 0.45, smallestThing: 0.004, houseReach: 0.7, nearReach: 0.85, people: 5, forest: 0.75, grass: 0.7, coarse: 1.5, mapReach: 1, furnitureReach: 40, highway: 0.9},
+	{name: '高', pixels: 0.8, shadowDivider: 1.5, shadowEvery: 2, shadowReach: 0.42, smallestThing: 0.0045, houseReach: 0.6, nearReach: 0.8, people: 5, forest: 0.7, grass: 0.6, coarse: 2, mapReach: 0.9, furnitureReach: 34, highway: 0.85},
 	...PictureLevels.slice(2)
 ];
 

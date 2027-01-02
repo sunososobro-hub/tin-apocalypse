@@ -30,6 +30,7 @@ import VectorNode from "~/lib/tile-processing/vector/features/VectorNode";
 import type VectorPolyline from "~/lib/tile-processing/vector/features/VectorPolyline";
 import Vec2 from "~/lib/math/Vec2";
 import Vec3 from "~/lib/math/Vec3";
+import getMotorwayLanes from "~/lib/tile-processing/tile3d/motorwayLanes";
 import isShingle from "~/lib/tile-processing/tile3d/shoreGravel";
 import {AlwaysBusy, BuildingNumbers, Colors, HouseSize, SignShape} from "~/lib/tile-processing/tile3d/taiwan/buildingValues";
 import {HouseRecipes} from "~/lib/tile-processing/tile3d/taiwan/houseRecipes";
@@ -490,7 +491,15 @@ export default class Tile3DFromVectorProvider implements FeatureProvider<Tile3DF
 
 		collection.roads = hooks.packRoads?.(carriageways);
 		// The rules of its lanes are those of Taiwan, as the paint is
-		collection.lanes = isTaiwan ? hooks.packLanes?.(() => map.createLaneGraph({map: {...vectorTile, polylines: driven}, scale}), carriageways, scale) : null;
+		if (isTaiwan && hooks.packLanes) {
+			const motorways = await getMotorwayLanes(
+				driven, this.vectorProvider, x, y, zoom, (tile, tx, ty) => Tile3DFromVectorProvider.transformVectorFeaturesToWorldSpace(tile, tx, ty, zoom)
+			);
+
+			collection.lanes = hooks.packLanes(() => map.createLaneGraph({map: {...vectorTile, polylines: driven}, scale, motorways}), carriageways, scale);
+		} else {
+			collection.lanes = null;
+		}
 
 		if (isTaiwan && hooks.packParking) {
 			const parking = await this.vectorProvider.getFeaturesOfTypes(x, y, zoom, ['parking']);

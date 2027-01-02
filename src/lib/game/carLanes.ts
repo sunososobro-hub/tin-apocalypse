@@ -2,7 +2,7 @@
 // this game asks for. Sizes in meters, points are [north, east] from the corner of the tile
 import type {LaneGraph} from "../../../mapmoor/roads";
 import {getRoadRank, RoadRank} from "./cars";
-import {CarRoads} from "./traffic";
+import {CarRoads, getHighway} from "./traffic";
 
 /** A road as the map has it, in map units */
 export interface MappedRoad {
@@ -30,12 +30,17 @@ export interface CarLanes {
 	scale: number;
 	/** Meters of road in the tile, both ways, for each meter of lane that has room for a car: the rest is junctions and short pieces */
 	density: number;
+	/**
+	 * One for each of `graph.connectors` where there are motorways (#1439): where a way through them gets onto a deck or leaves one,
+	 * meters along it; 0 where it does not. A ramp joins for two hundred meters, and only the last of them are up on the bridge
+	 */
+	changes: number[];
 }
 
 const HardMaterials = ['asphalt', 'concrete'];
 
-/** Is it in the lane graph: that leaves out motorways with their ramps and what is not paved. There cars go as before */
-export const hasLanes = (roadClass: string, material: string): boolean => !/^motorway/.test(roadClass) && HardMaterials.includes(material);
+/** Is it in the lane graph: that leaves out what is not paved. There cars go as before */
+export const hasLanes = (roadClass: string, material: string): boolean => HardMaterials.includes(material);
 
 /** A lane lies on a road when it is this near to where the road has that lane, in meters */
 const MaxOff = 0.25;
@@ -154,6 +159,33 @@ function describeLanes({lanes}: LaneGraph, mapped: MappedRoad[], scale: number):
 	});
 }
 
+/** Where the ways through places on a motorway change between the ground and a deck */
+function getChanges({lanes, connectors}: LaneGraph, own: CarLane[], mapped: MappedRoad[], scale: number): number[] {
+	if (!lanes.some(({motorway}) => motorway)) {
+		return [];
+	}
+
+	const bridges = mapped.filter(({isBridge, points}) => isBridge && points.length > 1)
+		.map(({points, half}) => ({half: half / scale, points: points.map(([x, z]): [number, number] => [x / scale, z / scale])}));
+	const isUpAtEnd = (i: number): boolean => own[i].decks.some(([, to]) => to > getLength(lanes[i].points) - DeckStep);
+	const isUpAtStart = (i: number): boolean => own[i].decks.some(([from]) => from === 0);
+	const isOnBridge = (at: Along): boolean => bridges.some(({points, half}) => getOff(at, points, 0) < half);
+
+	return connectors.map(({from, to, points}) => {
+		const [before, after] = [isUpAtEnd(from), isUpAtStart(to)];
+
+		if (before === after) {
+			return 0;
+		}
+
+		const length = getLength(points);
+		const steps = Math.max(2, Math.ceil(length / DeckStep));
+		const first = Array.from({length: steps - 1}, (_, i) => i + 1).find(i => isOnBridge(getAlong(points, i / steps * length)) === after);
+
+		return (first ?? steps - 1) / steps * length;
+	});
+}
+
 /** Meters of a road that are in the tile: its ends reach over the border */
 const getOwnLength = ({points}: MappedRoad, scale: number): number => points.reduce((sum, [x, z], i) => {
 	const [px, pz] = points[i - 1] ?? [x, z];
@@ -171,8 +203,8 @@ const getOwnLength = ({points}: MappedRoad, scale: number): number => points.red
 }, 0);
 
 function getDensity({lanes}: LaneGraph, roads: MappedRoad[], scale: number): number {
-	const mapped = roads.filter(({roadClass}) => CarRoads.includes(roadClass)).reduce((sum, road) => sum + getOwnLength(road, scale) * (road.oneway ? 1 : 2), 0);
-	const room = lanes.reduce((sum, {points, rank, index}) => {
+	const mapped = roads.filter(({roadClass}) => CarRoads.includes(roadClass) && !getHighway(roadClass)).reduce((sum, road) => sum + getOwnLength(road, scale) * (road.oneway ? 1 : 2), 0);
+	const room = lanes.filter(({motorway}) => !motorway).reduce((sum, {points, rank, index}) => {
 		const length = getLength(points);
 
 		// of lanes side by side each has its share
@@ -184,7 +216,11 @@ function getDensity({lanes}: LaneGraph, roads: MappedRoad[], scale: number): num
 
 /** Flat numbers to hand over from the worker. `packGraph` is mapmoor's `packLaneGraph` */
 export function packCarLanes(graph: LaneGraph, roads: MappedRoad[], scale: number, packGraph: (graph: LaneGraph) => Float32Array): Float32Array {
-	const own = [scale, getDensity(graph, roads, scale), ...describeLanes(graph, roads, scale).flatMap(({rank, kerb, decks}) => [rank, kerb, decks.length, ...decks.flat()])];
+	const lanes = describeLanes(graph, roads, scale);
+	const own = [
+		scale, getDensity(graph, roads, scale), ...lanes.flatMap(({rank, kerb, decks}) => [rank, kerb, decks.length, ...decks.flat()]),
+		...getChanges(graph, lanes, roads, scale)
+	];
 	const packed = packGraph(graph);
 	const data = new Float32Array(1 + own.length + packed.length);
 
@@ -205,5 +241,5 @@ export function unpackCarLanes(data: Float32Array, unpackGraph: (data: Float32Ar
 		return {rank, kerb, decks: Array.from({length: count}, (): [number, number] => [data[at++], data[at++]])};
 	});
 
-	return {graph, lanes, scale, density};
+	return {graph, lanes, scale, density, changes: Array.from(data.subarray(at, 1 + data[0]))};
 }

@@ -31,7 +31,7 @@ export const MapmoorNeeds = [
 	// outdoor stairs step by step, and who stands on them (app/controls/WalkCollision.ts)
 	'createStairs', 'createStairFinder',
 	// the lanes cars drive on: the graph in the tiles, joined together on the page (lib/game/laneTraffic.ts)
-	'createLaneGraph', 'packLaneGraph', 'unpackLaneGraph', 'joinLaneGraphs',
+	'createLaneGraph', 'packLaneGraph', 'unpackLaneGraph', 'joinLaneGraphs', 'getLaneTilesAround',
 	// where cars stand on parking lots (lib/game/parking.ts)
 	'layoutParkingLot',
 	// bridges: which ways have one (in the tiles), the decks and who stands on them (app/three/bridges.ts)

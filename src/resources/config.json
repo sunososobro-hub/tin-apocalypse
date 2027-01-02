@@ -745,7 +745,7 @@
 		"help": {"percent": 90, "leaveMe": 20},
 		"chase": {"pounceSeconds": 3, "pounceRest": 8, "pounceSpeed": 6, "pounceFrom": 3, "pounceReach": 18, "pounceHalf": 0.5, "flankShare": 0.4, "flankAhead": 9, "flankFrom": 4, "flankSpeed": 5.5},
 		"moto": {"topSpeed": 33, "pull": 6.5, "kick": 0.35, "topFade": 0.35, "brake": 11, "coast": 1.4, "bars": 3.4, "grip": 9.5, "leanMost": 45, "leanRate": 5.5, "leanHeavy": 60, "standUp": 0.2, "brakeShare": 0.5, "offRoad": 0.6, "offSpeed": 12, "offDrag": 5, "crashAt": 9, "steerIn": 5, "steerBack": 9, "noseDown": 0.09, "noseUp": 0.07, "wide": 24, "horizonEyes": 0.45, "horizonBehind": 0.15, "lookIn": 0.3, "lookBehind": 0.5, "tremble": 0.007},
-		"traffic": {"townSpacing": 32, "mountainSpacing": 300, "scooterShare": 0.55, "motoShare": 0.05, "motoMountainShare": 0.3, "parkedShare": 0.45, "motorwaySpacing": 45, "motorwaySpeed": 26.4, "rampSpeed": 13.9, "heavyPace": 0.87, "motorwayBrake": 5, "motorwayGap": 0.9},
+		"traffic": {"townSpacing": 32, "mountainSpacing": 300, "scooterShare": 0.55, "motoShare": 0.05, "motoMountainShare": 0.3, "parkedShare": 0.45, "relaxDriven": 1, "relaxPhoneShare": 0.4, "motorwaySpacing": 45, "motorwaySpeed": 26.4, "rampSpeed": 13.9, "heavyPace": 0.87, "motorwayBrake": 5, "motorwayGap": 0.9, "motorwayLaneSpacing": 62, "rampLaneSpacing": 110, "exitShare": 0.25},
 		"tongue": {"range": 9, "rest": 4, "half": 0.45},
 		"start": {"day": 30, "hotDead": 1, "homeDead": 1, "ruralDead": 1, "weeklyRise": 0.09, "billhook": 1, "pistol": 1, "rounds": 6},
 		"game": {

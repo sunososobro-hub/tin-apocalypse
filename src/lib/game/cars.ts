@@ -204,6 +204,9 @@ export function getAxleReach({axles}: CarKind): [front: number, rear: number] {
 	return [axles[0].at[2], axles[axles.length - 1].at[2]];
 }
 
+/** Is it one that goes on motorways at all (#1438) */
+export const isForHighway = (kind: number): boolean => (CarKinds[kind].motorway ?? CarKinds[kind].share) > 0;
+
 /** @param random 0..1 @returns index in `CarKinds` */
 export function pickCarKind(rank: RoadRank, random: number, isMountain: boolean = false, isHighway: boolean = false): number {
 	const shares = CarKinds.map(({share, mountain, motorway, from}) => (

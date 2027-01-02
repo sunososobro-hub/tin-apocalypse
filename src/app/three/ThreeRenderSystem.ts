@@ -18,6 +18,7 @@ import TerrainSystem from "~/app/systems/TerrainSystem";
 import MapTimeSystem from "~/app/systems/MapTimeSystem";
 import SettingsSystem from "~/app/systems/SettingsSystem";
 import FittingsSystem from "~/app/systems/FittingsSystem";
+import StreetSystem from "~/app/systems/StreetSystem";
 import FurnitureSystem from "~/app/systems/FurnitureSystem";
 import TileSystem from "~/app/systems/TileSystem";
 import Config from "~/app/Config";
@@ -723,7 +724,7 @@ export default class ThreeRenderSystem extends System {
 
 	/** All of it without new shaders: the maps change their size, not their number */
 	private applyQuality(): void {
-		const {houseReach, nearReach, coarse, mapReach, furnitureReach} = this.quality.level;
+		const {houseReach, nearReach, coarse, mapReach, furnitureReach, highway} = this.quality.level;
 
 		this.resize();
 		this.lensKey = '';
@@ -731,6 +732,7 @@ export default class ThreeRenderSystem extends System {
 		this.chosen.x = Infinity;
 		this.systemManager.getSystem(SceneSystem).houseReach = houseReach;
 		this.systemManager.getSystem(FittingsSystem).share = houseReach;
+		this.systemManager.getSystem(StreetSystem).highwayShare = highway;
 
 		if (savesMemory) {
 			this.coarse = coarse;
