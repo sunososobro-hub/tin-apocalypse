@@ -153,6 +153,20 @@ test('a truck does not come round the road into one that waits at its start', ()
 	expect(Math.abs(lane.vehicles[0].s - lane.vehicles[1].s)).toBeGreaterThan(CarKinds[mixer].length);
 });
 
+test('at the end of a road nobody begins again at its start before one\'s eyes (#1460)', () => {
+	const lane = createLane({...road, oneway: true}, 1);
+	const run = (isSeen: (x: number, z: number) => boolean): number => {
+		lane.vehicles = [{...lane.vehicles[0], s: 190}];
+		drive(lane, 3, 1, null, false, [], isSeen);
+
+		return lane.vehicles[0].s;
+	};
+
+	expect(run(() => false)).toBeCloseTo(14);
+	expect(run(x => x === 0)).toBe(190);
+	expect(run((_, z) => z === 100)).toBe(190);
+});
+
 test('a truck waits behind one of another road, not beside or before it', () => {
 	const lane = createLane(straight, 1);
 	lane.vehicles = [truck(50)];

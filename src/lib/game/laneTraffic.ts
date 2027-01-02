@@ -28,6 +28,20 @@ export interface Level {
 	others: readonly Shown[];
 }
 
+/**
+ * What is beyond the border of the tiles there are, at a place just over it (#1460). `coming`: a tile on its way, they wait for it.
+ * `unseen`: none, for the camera does not look there and only what it sees is fetched. Nobody sees them go either, so they drive
+ * off, and others come from there. `nothing`: a tile without any lanes, the road ends
+ */
+export type Beyond = 'coming' | 'unseen' | 'nothing';
+
+/** What the page knows of the surroundings. Map units */
+export interface Surroundings {
+	getBeyond(x: number, z: number): Beyond;
+	/** Is this in the picture */
+	isSeen(x: number, z: number): boolean;
+}
+
 interface Junction {
 	/** Meters around the world: no two change their lights together */
 	shift: number;
@@ -53,6 +67,9 @@ export interface Track extends Lane {
 	isSmall: boolean;
 	/** It leads nowhere, sooner or later */
 	isDead: boolean;
+	/** It ends, or begins, at a border nobody looks at: they leave there, and come from there */
+	isWayOut: boolean;
+	isWayIn: boolean;
 	/** Map units: a circle around it */
 	x: number;
 	z: number;
@@ -65,8 +82,20 @@ export interface Track extends Lane {
 	fresh: number | null;
 	/** For lanes side by side: how many of the vehicles of their direction are for this one */
 	share: number;
-	/** Ways through the same junction from other lanes that come too near this one; null until somebody asks */
-	conflicts: Track[] | null;
+	/**
+	 * Ways through the same junction from other lanes that come too near this one, each with the metres along it from which on
+	 * one has passed this one, or, where both lead to the same lane, is far enough ahead to be followed (#1460); null until
+	 * somebody asks
+	 */
+	conflicts: Map<Track, number> | null;
+	/** m/s: how fast one drives through it */
+	pace: number;
+}
+
+/** Somebody on a way through a junction. `tail`: how far along it its rear has come, metres; -Infinity before it is there */
+interface User {
+	vehicle: Vehicle;
+	tail: number;
 }
 
 interface DriverState {
@@ -77,6 +106,12 @@ interface DriverState {
 	/** The one it waits for while others cross, and for how many seconds it has stood at the line with no red light */
 	wanted: Track | null;
 	waited: number;
+	/** The same with the red lights: of those who have waited too long, who goes first (#1460) */
+	stood: number;
+	/** The way it would take if there were room behind the junction. Who leads to the same lane lets it go first in time */
+	crowded: Track | null;
+	/** What `waited` was when it last thought of another way */
+	rethought: number;
 }
 
 interface Net {
@@ -89,8 +124,9 @@ interface Net {
 	lanes: {first: Track; last: Track}[];
 }
 
-/** m/s, through a bend at a junction */
+/** m/s, through a bend at a junction: at the least, and m/s² towards the side in a wide one (#1460) */
 const TurnSpeed = 4.5;
+const TurnPull = 2;
 /** Meters: nobody waits for a person farther off */
 const PersonReach = 15;
 /** m/s² */
@@ -119,6 +155,10 @@ const AheadShare = 3;
 /** Map units */
 const TileSize = 611.4962158203125;
 const MountainGrid = 100;
+/** Meters over the border that it is asked what is there */
+const OverBorder = 5;
+/** As it is without a page: whatever is not there yet will come, and all of it is in sight */
+const Usual: Surroundings = {getBeyond: () => 'coming', isSeen: () => true};
 
 const getLength = (points: [number, number][], scale: number): number => points.reduce(
 	(sum, [x, z], i) => i === 0 ? 0 : sum + Math.hypot(x - points[i - 1][0], z - points[i - 1][1]) / scale, 0
@@ -182,8 +222,9 @@ function getGap(a: [number, number][], b: [number, number][]): number {
 /** Somebody at a junction who has been patient */
 interface Waiting {
 	vehicle: Vehicle;
-	wanted: Track;
-	waited: number;
+	wanted: Track | null;
+	crowded: Track | null;
+	stood: number;
 }
 
 const getHeading = ([ax, az]: [number, number], [bx, bz]: [number, number]): number => Math.atan2(bx - ax, bz - az);
@@ -197,6 +238,11 @@ export default class LaneTraffic {
 	/** What one sees: lanes and ways through junctions, with their vehicles */
 	public near: Track[] = [];
 	private clock: number = 0;
+	/** Map units in a meter */
+	private scale: number = 1;
+	private around: Surroundings = Usual;
+	/** The lanes cut off by a border with no tile of lanes behind it, and what was there when they were joined */
+	private borders: {track: Track; x: number; z: number; isEnd: boolean; beyond: Beyond}[] = [];
 	/** What is left on lanes of tiles that are gone, after the traffic has stopped for good: whoever took a car has it */
 	private readonly kept: Map<string, Vehicle[]> = new Map();
 	private readonly states: WeakMap<Vehicle, DriverState> = new WeakMap();
@@ -210,13 +256,20 @@ export default class LaneTraffic {
 	 * @param reach of what is seen, map units
 	 * @param isStopped for good: nobody drives in any more
 	 * @param isMountain is it in the mountains there; null if that cannot be said yet. Asked for the corners of a wide grid only
+	 * @param around what there is beyond the tiles
 	 */
 	public look(
 		tiles: readonly LaneTile[], x: number, z: number, reach: number, scale: number, isStopped: boolean,
-		isMountain: (x: number, z: number) => boolean | null
+		isMountain: (x: number, z: number) => boolean | null, around: Surroundings = Usual
 	): void {
-		this.setTiles(tiles, isStopped);
+		this.around = around;
+
+		if (!this.setTiles(tiles, isStopped) && this.borders.some(border => around.getBeyond(border.x, border.z) !== border.beyond)) {
+			this.join();
+		}
+
 		this.sight = {x, z, reach: reach + OutOfSight * scale};
+		this.scale = scale;
 
 		const before = this.active;
 
@@ -270,14 +323,15 @@ export default class LaneTraffic {
 		}
 	}
 
-	private setTiles(tiles: readonly LaneTile[], isStopped: boolean): void {
+	/** @returns whether there are others than before */
+	private setTiles(tiles: readonly LaneTile[], isStopped: boolean): boolean {
 		const wanted = new Set(tiles.map(({lanes}) => lanes));
 		const gone = Array.from(this.nets.values()).filter(({tile}) => !wanted.has(tile.lanes));
 		// one at a time: a tile takes some milliseconds
 		const come = tiles.filter(({lanes}) => !this.nets.has(lanes)).slice(0, isStopped ? Infinity : 1);
 
 		if (gone.length + come.length === 0) {
-			return;
+			return false;
 		}
 
 		const lost = new Set(gone.flatMap(({tracks}) => tracks));
@@ -311,6 +365,8 @@ export default class LaneTraffic {
 				}
 			}
 		}
+
+		return true;
 	}
 
 	private createNet(tile: LaneTile): Net {
@@ -326,9 +382,9 @@ export default class LaneTraffic {
 
 			return {
 				road: {points, half: width / 2 * scale, oneway: true, rank, kerb: kerb * scale, ...(isBridge && {isBridge})},
-				length: getLength(points, scale), vehicles: [], next: [], before: [], way: null, scooterBox: 0, phase: 0, isSmall: false, isDead: false,
+				length: getLength(points, scale), vehicles: [], next: [], before: [], way: null, scooterBox: 0, phase: 0, isSmall: false, isDead: false, isWayOut: false, isWayIn: false,
 				x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, reach: Math.hypot(maxX - minX, maxZ - minZ) / 2,
-				isActive: false, isNear: false, isMountain: null, fresh: null, share: 1, conflicts: null
+				isActive: false, isNear: false, isMountain: null, fresh: null, share: 1, conflicts: null, pace: Speed
 			};
 		};
 		const tracks: Track[] = [];
@@ -376,6 +432,7 @@ export default class LaneTraffic {
 			);
 
 			way.way = {turn, junction: junctions[junction]};
+			way.pace = turn === 'ahead' ? Speed : getTurnPace(way);
 			way.isSmall = b.isSmall;
 			way.next = [b];
 			a.next.push(way);
@@ -413,21 +470,46 @@ export default class LaneTraffic {
 			}
 		}
 
-		// at the border of a tile that is not there yet the road goes on, only not now
-		for (const {graph, lanes, size} of nets) {
-			graph.lanes.forEach(({isCutAtEnd}, i) => {
-				const {points} = lanes[i].last.road;
-				const [[ax, az], [bx, bz]] = points.slice(-2);
-				const length = Math.hypot(bx - ax, bz - az) || 1;
-				const [x, z] = [bx + (bx - ax) / length * 5, bz + (bz - az) / length * 5];
+		const tracks = nets.flatMap(net => net.tracks);
 
-				if (isCutAtEnd && !nets.some(({tile}) => x >= tile.x && z >= tile.z && x < tile.x + size && z < tile.z + size)) {
-					ends.add(lanes[i].last);
+		tracks.forEach(track => track.isWayIn = track.isWayOut = false);
+		this.borders = [];
+
+		// at the border of a tile that is not there yet the road goes on, only not now
+		for (const {graph, lanes, size, scale} of nets) {
+			const look = (track: Track, [ax, az]: [number, number], [bx, bz]: [number, number], isEnd: boolean): void => {
+				const length = Math.hypot(bx - ax, bz - az) || 1;
+				const [x, z] = [bx + (bx - ax) / length * OverBorder * scale, bz + (bz - az) / length * OverBorder * scale];
+
+				if (nets.some(({tile}) => x >= tile.x && z >= tile.z && x < tile.x + size && z < tile.z + size)) {
+					return;
+				}
+
+				const beyond = this.around.getBeyond(x, z);
+
+				this.borders.push({track, x, z, isEnd, beyond});
+
+				if (!isEnd) {
+					track.isWayIn = beyond === 'unseen';
+				} else if (beyond !== 'nothing') {
+					ends.add(track);
+					track.isWayOut = beyond === 'unseen';
+				}
+			};
+
+			graph.lanes.forEach(({isCutAtStart, isCutAtEnd}, i) => {
+				const {first, last} = lanes[i];
+
+				if (isCutAtStart) {
+					look(first, first.road.points[1], first.road.points[0], false);
+				}
+
+				if (isCutAtEnd) {
+					look(last, ...last.road.points.slice(-2) as [[number, number], [number, number]], true);
 				}
 			});
 		}
 
-		const tracks = nets.flatMap(net => net.tracks);
 		const left = new Map<Track, number>();
 
 		tracks.forEach(track => {
@@ -484,7 +566,8 @@ export default class LaneTraffic {
 
 	/** As many drive in, out of sight, as have driven away */
 	private letIn(): void {
-		const isDoor = (track: Track): boolean => track.fresh !== null && !track.isDead && this.isHidden(track.road.points[0]) &&
+		const isDoor = (track: Track): boolean => track.fresh !== null && !track.isDead &&
+			(this.isHidden(track.road.points[0]) || track.isWayIn && !this.isSeenAtStart(track)) &&
 			(track.isNear || track.next.some(({isNear, next}) => isNear || next[0]?.isNear));
 		// only where they come into sight
 		const doors = this.active.filter(isDoor);
@@ -501,6 +584,15 @@ export default class LaneTraffic {
 				missing--;
 			}
 		}
+	}
+
+	/** Is the first bus length of it in the picture */
+	private isSeenAtStart({road: {points}}: Track): boolean {
+		const [[ax, az], [bx, bz]] = points;
+		const length = Math.hypot(bx - ax, bz - az) || 1;
+		const reach = Math.min(length, OutOfSight * this.scale);
+
+		return this.around.isSeen(ax, az) || this.around.isSeen(ax + (bx - ax) / length * reach, az + (bz - az) / length * reach);
 	}
 
 	private isHidden([x, z]: [number, number]): boolean {
@@ -526,12 +618,12 @@ export default class LaneTraffic {
 		const foreign = [ground, up].map(({others}) => others.filter(({vehicle}) => !vehicle.route));
 		const all: {track: Track; vehicle: Vehicle}[] = [];
 		/** Who is on which way through a junction, has been let into it, or still has its tail there */
-		const users = new Map<Track, Vehicle[]>();
-		const use = (way: Track, vehicle: Vehicle): void => {
+		const users = new Map<Track, User[]>();
+		const use = (way: Track, vehicle: Vehicle, tail: number = -Infinity): void => {
 			if (users.has(way)) {
-				users.get(way).push(vehicle);
+				users.get(way).push({vehicle, tail});
 			} else {
-				users.set(way, [vehicle]);
+				users.set(way, [{vehicle, tail}]);
 			}
 		};
 
@@ -549,19 +641,19 @@ export default class LaneTraffic {
 				vehicle.route ??= {ahead: [], behind: []};
 
 				if (!this.states.has(vehicle)) {
-					this.states.set(vehicle, {speed: Speed, pass: null, wanted: null, waited: 0});
+					this.states.set(vehicle, {speed: Speed, pass: null, wanted: null, waited: 0, stood: 0, crowded: null, rethought: 0});
 				}
 
-				const {pass, wanted, waited} = this.states.get(vehicle);
+				const {pass, wanted, crowded, waited, stood} = this.states.get(vehicle);
 
-				if (wanted && waited > Patience) {
-					patient.push({vehicle, wanted, waited});
+				if ((wanted || crowded) && waited > Patience) {
+					patient.push({vehicle, wanted, crowded, stood});
 				}
 
 				all.push({track, vehicle});
 
 				if (track.way) {
-					use(track, vehicle);
+					use(track, vehicle, vehicle.s - vehicle.length / 2);
 				} else if (pass) {
 					use(pass, vehicle);
 				}
@@ -574,7 +666,7 @@ export default class LaneTraffic {
 					}
 
 					if (behind.way) {
-						use(behind, vehicle);
+						use(behind, vehicle, behind.length - tail);
 					}
 
 					tail -= behind.length;
@@ -599,11 +691,15 @@ export default class LaneTraffic {
 				}
 			}
 
-			state.wanted = null;
+			state.wanted = state.crowded = null;
 
 			const [free, most] = this.getFree(track, vehicle, users, use, scale, patient);
 
-			state.waited = state.pass || state.speed > 0.5 ? 0 : state.waited + seconds;
+			const isGoing = state.pass !== null || state.speed > 0.5;
+
+			state.waited = isGoing ? 0 : state.waited + seconds;
+			state.stood = isGoing ? 0 : state.stood + seconds;
+			state.rethought = Math.min(state.rethought, state.waited);
 
 			state.speed = Math.min(state.speed + Pull * seconds, most, Math.sqrt(2 * Brake * Math.max(0, free)));
 			this.move(track, vehicle, Math.min(state.speed * seconds, Math.max(0, free)));
@@ -644,12 +740,12 @@ export default class LaneTraffic {
 	}
 
 	/** How many meters it may drive on, and how fast for the bends ahead */
-	private getFree(track: Track, vehicle: Vehicle, users: Map<Track, Vehicle[]>, use: (way: Track, vehicle: Vehicle) => void, scale: number, patient: Waiting[]): [number, number] {
+	private getFree(track: Track, vehicle: Vehicle, users: Map<Track, User[]>, use: (way: Track, vehicle: Vehicle) => void, scale: number, patient: Waiting[]): [number, number] {
 		const state = this.states.get(vehicle);
 		const ahead = vehicle.route.ahead as Track[];
 		const half = vehicle.length / 2;
 		let free = Infinity;
-		let most = track.way && track.way.turn !== 'ahead' ? TurnSpeed : Speed;
+		let most = track.pace;
 		let last = track.road.points;
 		let from = track;
 		/** From the middle of the vehicle to where the piece begins */
@@ -657,7 +753,6 @@ export default class LaneTraffic {
 
 		for (let i = -1; i < ahead.length && start < Foresight; i++) {
 			const piece = i < 0 ? track : ahead[i];
-			const isBend = piece.way && piece.way.turn !== 'ahead';
 
 			for (const other of piece.vehicles) {
 				if (other !== vehicle && start + other.s > 0) {
@@ -676,10 +771,19 @@ export default class LaneTraffic {
 				}
 			}
 
-			if (i >= 0 && piece.way && start > 0) {
-				if (isBend) {
-					most = Math.min(most, Math.sqrt(TurnSpeed ** 2 + 2 * Brake * start));
+			// so is whoever comes out of another way into the same lane, and has less to go until there
+			for (const way of piece.way && piece.conflicts ? piece.conflicts.keys() : []) {
+				for (const other of way.next[0] === piece.next[0] ? way.vehicles : []) {
+					const at = start + piece.length - way.length + other.s;
+
+					if (at > 0) {
+						free = Math.min(free, at - half - other.length / 2 - StopGap);
+					}
 				}
+			}
+
+			if (i >= 0 && piece.way && start > 0) {
+				most = Math.min(most, Math.sqrt(piece.pace ** 2 + 2 * Brake * start));
 
 				if (state.pass !== piece) {
 					// the front stands at the line; who has already passed it waits where it is
@@ -704,13 +808,13 @@ export default class LaneTraffic {
 
 		// at the end of what there is
 		if (start < Foresight) {
-			free = Math.min(free, Math.max(0, start - (this.isHidden(last[last.length - 1]) ? 0 : half)));
+			free = Math.min(free, Math.max(0, start - (from.isWayOut || this.isHidden(last[last.length - 1]) ? 0 : half)));
 		}
 
 		return [free, most];
 	}
 
-	private mayPass(from: Track, way: Track, vehicle: Vehicle, track: Track, users: Map<Track, Vehicle[]>, scale: number, patient: Waiting[]): boolean {
+	private mayPass(from: Track, way: Track, vehicle: Vehicle, track: Track, users: Map<Track, User[]>, scale: number, patient: Waiting[]): boolean {
 		const state = this.states.get(vehicle);
 
 		if (!this.isGreen(from)) {
@@ -722,10 +826,13 @@ export default class LaneTraffic {
 		way.conflicts ??= getConflicts(way, scale);
 
 		if (!this.hasRoomBehind(way, vehicle, track, users)) {
+			state.crowded = way;
+
 			// not with the same way again, if there is another one
-			if (state.waited > Rethink && from.next.length > 1) {
+			if (state.waited - state.rethought > Rethink && from.next.length > 1) {
 				vehicle.route.ahead.length = vehicle.route.ahead.indexOf(way);
-				state.waited = 0;
+				// its turn is not lost by that
+				state.rethought = state.waited;
 			}
 
 			return false;
@@ -733,14 +840,15 @@ export default class LaneTraffic {
 
 		state.wanted = way;
 
-		return !way.conflicts.some(other => users.get(other)?.some(one => one !== vehicle)) &&
-			!patient.some(({vehicle: one, wanted, waited}) => one !== vehicle && waited > state.waited && way.conflicts.includes(wanted));
+		return !Array.from(way.conflicts).some(([other, past]) => users.get(other)?.some(one => one.vehicle !== vehicle && one.tail < past)) &&
+			!patient.some(({vehicle: one, wanted, crowded, stood}) => one !== vehicle && stood > state.stood &&
+				(way.conflicts.has(wanted) || crowded !== null && crowded !== way && crowded.next[0] === way.next[0]));
 	}
 
 	/** Nobody stands in a junction */
-	private hasRoomBehind(way: Track, vehicle: Vehicle, track: Track, users: Map<Track, Vehicle[]>): boolean {
+	private hasRoomBehind(way: Track, vehicle: Vehicle, track: Track, users: Map<Track, User[]>): boolean {
 
-		const others = (users.get(way) ?? []).filter(one => one !== vehicle);
+		const others = (users.get(way) ?? []).map(user => user.vehicle).filter(one => one !== vehicle);
 		const needed = [vehicle, ...others].reduce((sum, {length}) => sum + length + StopGap, 0);
 
 		this.plan(track, vehicle, Foresight + way.length + needed);
@@ -803,7 +911,8 @@ export default class LaneTraffic {
 			known += route.behind[i]?.length ?? 0;
 		}
 
-		const isGone = !on.isActive || on.next.length === 0 && vehicle.s >= on.length - 1 && this.isHidden(on.road.points[on.road.points.length - 1]);
+		const isGone = !on.isActive || on.next.length === 0 && vehicle.s >= on.length - 1 &&
+			(on.isWayOut || this.isHidden(on.road.points[on.road.points.length - 1]));
 
 		if (on !== track || isGone) {
 			track.vehicles = track.vehicles.filter(other => other !== vehicle);
@@ -837,15 +946,41 @@ const isWithin = ({road: {points}}: Track, x: number, z: number, reach: number):
 	return Math.hypot((px + qx) / 2 - x, (pz + qz) / 2 - z) < reach + Math.hypot(px - qx, pz - qz) / 2;
 });
 
-/** All ways through its junction that begin on another lane and come too near to it */
-function getConflicts(way: Track, scale: number): Track[] {
-	const turn = ({road: {points}}: Track): number => getHeading(points[0], points[points.length - 1]);
+/** m/s: a wide bend, as on a junction of sixty metres, is driven faster than one round the corner of a house (#1460) */
+function getTurnPace({road: {points}, length}: Track): number {
+	const last = points.length - 1;
+	const turned = Math.abs(getHeading(points[0], points[1]) - getHeading(points[last - 1], points[last])) % (2 * Math.PI);
+	const angle = Math.max(0.1, Math.min(turned, 2 * Math.PI - turned));
 
-	return way.way.junction.ways.filter(other => {
+	return Math.min(Speed, Math.max(TurnSpeed, Math.sqrt(TurnPull * length / angle)));
+}
+
+/** All ways through its junction that begin on another lane and come too near to it, and from where on they have passed it */
+function getConflicts(way: Track, scale: number): Map<Track, number> {
+	const turn = ({road: {points}}: Track): number => getHeading(points[0], points[points.length - 1]);
+	const conflicts = new Map<Track, number>();
+
+	for (const other of way.way.junction.ways) {
 		// two that go straight on past each other are as near as their lanes are, also on an alley of three meters
 		const isPassing = way.way.turn === 'ahead' && other.way.turn === 'ahead' && Math.cos(turn(way) - turn(other)) < -0.8;
 		const gap = isPassing ? Math.min(ConflictGap * scale, way.road.half * 1.8, other.road.half * 1.8) : ConflictGap * scale;
 
-		return other.before[0] !== way.before[0] && getGap(way.road.points, other.road.points) < gap;
-	});
+		if (other.before[0] !== way.before[0] && getGap(way.road.points, other.road.points) < gap) {
+			conflicts.set(other, other.next[0] === way.next[0] ? other.length - way.length + StopGap : getPast(other, way, gap));
+		}
+	}
+
+	return conflicts;
+}
+
+/** Metres along a way from which on it is no longer near to the other one */
+function getPast({road: {points}, length}: Track, other: Track, gap: number): number {
+	const total = getLength(points, 1);
+	let past = length;
+
+	while (past > 1 && getGap(cut(points, (past - 1) / length * total, past / length * total), other.road.points) >= gap) {
+		past--;
+	}
+
+	return past;
 }

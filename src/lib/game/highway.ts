@@ -5,7 +5,7 @@
 import {CarKinds} from './cars';
 import {Footprint, isSameWay} from './footprint';
 import type {Level} from './laneTraffic';
-import {createLane, createVehicle, Lane, place, Placed, RoadLine, StopGap, Vehicle} from './traffic';
+import {createLane, createVehicle, getSpacing, Lane, place, Placed, RoadLine, StopGap, Vehicle} from './traffic';
 import {Tuning} from './tuning';
 
 /** A tile, in map units: its corner and its roads */
@@ -441,11 +441,10 @@ export default class HighwayTraffic {
 			return;
 		}
 
-		const {motorwaySpacing} = Tuning.traffic;
 		const first = stretch.vehicles.reduce((least, vehicle) => vehicle.s < least.s ? vehicle : least, {s: Infinity, length: 0});
 		const one = createVehicle(stretch.road.rank, false, this.random, Math.floor(this.random() * 1000), true, true);
 
-		stretch.gap ||= motorwaySpacing * (0.7 + 0.6 * this.random());
+		stretch.gap ||= getSpacing('motorwaySpacing') * (0.7 + 0.6 * this.random());
 
 		const start = stretch.clear[0] + one.length / 2;
 		// as far behind the first as it would be had it come in just then, or at the start

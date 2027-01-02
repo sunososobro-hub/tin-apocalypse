@@ -2,7 +2,7 @@ import getMapmoor from "~/lib/mapmoor";
 import type {VectorFeatureCollection} from "../../../mapmoor/vector";
 import {hasLanes, MappedRoad, packCarLanes, unpackCarLanes} from "./carLanes";
 import {RoadRank} from "./cars";
-import LaneTraffic, {LaneTile, Level, Track} from "./laneTraffic";
+import LaneTraffic, {LaneTile, Level, Surroundings, Track} from "./laneTraffic";
 import {place, Vehicle} from "./traffic";
 
 const Size = 611.4962158203125;
@@ -113,6 +113,57 @@ test('where the next tile has not come yet they wait at its border, and drive on
 	expect(traffic.near.find(isBeyond).vehicles.some(vehicle => waiting.includes(vehicle))).toBe(true);
 });
 
+// Only what the camera sees is fetched (#1460): a border with nothing behind it filled up with cars that waited for good
+test('nobody waits at a border where no tile is on its way: they leave there, others come from there, and it stays as full', () => {
+	const tile = createTile([{points: street(300)}]);
+	const run = (around?: Surroundings): {near: Track[]; seen: Set<Vehicle>; first: number} => {
+		const traffic = new LaneTraffic(getMapmoor(), seeded());
+		const seen = new Set<Vehicle>();
+		let first = 0;
+
+		// the border is a hundred meters away, within reach
+		for (let i = 0; i < 20 * 120; i++) {
+			if (i % 20 === 0) {
+				traffic.look([tile], 300, Size - 100, 180, 1, false, () => false, around);
+				first = first || count(traffic);
+			}
+
+			traffic.drive(0.05, 1, true, nobody);
+			traffic.near.forEach(({vehicles}) => vehicles.forEach(vehicle => seen.add(vehicle)));
+		}
+
+		return {near: traffic.near, seen, first};
+	};
+	const count = ({near}: LaneTraffic): number => near.reduce((sum, {vehicles}) => sum + vehicles.length, 0);
+	const atEnd = (near: Track[]): Vehicle[] => near.flatMap(({vehicles, length, road: {points}}) => (
+		points[points.length - 1][1] > Size - 5 && points[0][1] < Size - 5 ? vehicles.filter(({s}) => s > length - 30) : []
+	));
+	const open = run({getBeyond: () => 'unseen', isSeen: () => false});
+	const waiting = run();
+
+	// with a tile on its way they stand in a row there, as before
+	expect(atEnd(waiting.near).length).toBeGreaterThan(2);
+	expect(atEnd(open.near).length).toBeLessThan(3);
+	expect(open.seen.size).toBeGreaterThan(waiting.seen.size * 1.5);
+
+	const now = open.near.reduce((sum, {vehicles}) => sum + vehicles.length, 0);
+
+	expect(now / open.first).toBeGreaterThan(0.6);
+	expect(now / open.first).toBeLessThan(1.5);
+
+	// where one looks at the border nobody comes out of it
+	const watched = run({getBeyond: () => 'unseen', isSeen: () => true});
+	const south = watched.near.filter(({road: {points}}) => points[0][1] > Size - 5);
+
+	expect(south.length).toBe(1);
+	expect(south[0].vehicles.every(({s}) => s > 100)).toBe(true);
+
+	// and a tile with no lanes in it is the end of the road: nobody begins on the way there
+	const nothing = run({getBeyond: () => 'nothing', isSeen: () => true});
+
+	expect(atEnd(nothing.near)).toEqual([]);
+});
+
 /** A crossroads with lights in the middle of one tile */
 const crossing = (): LaneTile => createTile([
 	{points: street(300), lanes: 2, roadClass: 'secondary'}, {points: cross(300), lanes: 2, roadClass: 'secondary'}
@@ -160,6 +211,41 @@ test('at the lights they wait behind the line, and the two roads take turns', ()
 	expect(a.size).toBeGreaterThan(3);
 	expect(b.size).toBeGreaterThan(3);
 	expect(Array.from(a).filter(second => b.has(second)).length).toBeLessThanOrEqual(2);
+});
+
+// A junction of two avenues is some sixty meters wide (#1460): one turning left across it held up everybody else for a whole green
+test('on a wide junction everybody gets his turn', () => {
+	const wide = (points: [number, number][]): object => ({points, lanes: 4, roadClass: 'primary'});
+	const tile = createTile([wide(street(300)), wide(cross(300))] as Parameters<typeof createTile>[0], 0, [[300, 300]]);
+	const traffic = new LaneTraffic(getMapmoor(), seeded());
+	const stood = new Map<Vehicle, number>();
+	const through = new Set<Vehicle>();
+	let longest = 0;
+
+	for (let i = 0; i < 10 * 240; i++) {
+		if (i % 10 === 0) {
+			traffic.look([tile], 300, 300, 180, 1, false, () => false, {getBeyond: () => 'unseen', isSeen: () => false});
+		}
+
+		const was = new Map(traffic.near.flatMap(({vehicles}) => vehicles.map(vehicle => [vehicle, vehicle.s] as const)));
+
+		traffic.drive(0.1, 1, true, nobody);
+
+		for (const {way, vehicles} of traffic.near) {
+			for (const vehicle of vehicles) {
+				stood.set(vehicle, was.get(vehicle) === vehicle.s ? (stood.get(vehicle) ?? 0) + 0.1 : 0);
+				longest = Math.max(longest, stood.get(vehicle));
+
+				if (way) {
+					through.add(vehicle);
+				}
+			}
+		}
+	}
+
+	// a little more than one round of the lights. It was 63 seconds
+	expect(longest).toBeLessThan(50);
+	expect(through.size).toBeGreaterThan(170);
 });
 
 test('they wait for a person before them and for a car somebody has left in the lane', () => {

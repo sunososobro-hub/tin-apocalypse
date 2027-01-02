@@ -17,16 +17,16 @@ import Vec3 from "~/lib/math/Vec3";
 import getMapmoor from "~/lib/mapmoor";
 import {
 	createLane, drive, getFootprint, isMountainRoad, isOnRoad, Lane, place, placeCar, Placed, RoadLine, ScooterKinds, Shown,
-	unpackRoads, Vehicle
+	setTrafficShare, unpackRoads, Vehicle
 } from "../../lib/game/traffic";
 import {createKept, KeptRide} from "../../lib/game/ownRide";
-import LaneTraffic, {LaneTile, Level} from "../../lib/game/laneTraffic";
+import LaneTraffic, {Beyond, LaneTile, Level} from "../../lib/game/laneTraffic";
 import HighwayTraffic, {HighwayMargin, HighwayTile} from "../../lib/game/highway";
 import {createParked, MostParked, MostParkedOnPhone, pickParked} from "../../lib/game/parking";
 import {isOverlapping, isSameWay} from "../../lib/game/footprint";
 import {CarKinds, getAxleReach} from "../../lib/game/cars";
-import {DAY} from "../../street/story";
-import {nobodyAlive} from "../../lib/game/tuning";
+import {getTrafficShare, isDriven} from "../../lib/game/driven";
+import Menu from "../menu/menuState";
 
 // Cars and scooters on the roads (#24): a town has more of them than people on foot. They stop for good when it breaks out
 
@@ -104,10 +104,12 @@ export default class StreetSystem extends System {
 	public cars: CarView[] = [];
 	/** And the motorcycles, without the ones of RideSystem */
 	public motorcycles: MotorcycleView[] = [];
+	/** The scooters of the traffic with somebody on them: `three/scooterLamps.ts` lights their lamps. Map units, the road under them */
+	public ridden: (Placed & {y: number; scale: number})[] = [];
 	/** Who rides those, once asked for. Null until they are made */
 	public motorcyclists: MotorcyclistModels = null;
 	private isMotorcyclistsAsked: boolean = false;
-	/** Somebody sits in them: until the outbreak */
+	/** Somebody sits in them (`isDriven`). Without that they stand where they were left (#499) */
 	public isTraffic: boolean = true;
 	/** The player's, at the door */
 	private ownVehicle: Vehicle = null;
@@ -213,6 +215,19 @@ export default class StreetSystem extends System {
 		}
 
 		return this.motorcyclists !== null;
+	}
+
+	/** Only tiles the camera sees are fetched: one that is not even asked for stays away as long as nobody turns round (#1460) */
+	private getBeyond(x: number, z: number): Beyond {
+		const size = MathUtils.getTileSizeInMeters(16);
+
+		for (const {position, roads, lanes} of this.systemManager.getSystem(TileSystem).tiles.values()) {
+			if (x >= position.x && z >= position.z && x < position.x + size && z < position.z + size) {
+				return roads && !lanes ? 'nothing' : 'coming';
+			}
+		}
+
+		return 'unseen';
 	}
 
 	/** The roads of the loaded tiles that come near the point, and their traffic */
@@ -326,7 +341,7 @@ export default class StreetSystem extends System {
 				}
 
 				return this.mountains.get(key);
-			});
+			}, {getBeyond: (px, pz) => this.getBeyond(px, pz), isSeen: (px, pz) => this.isInPicture(px, pz, scale)});
 		}
 	}
 
@@ -341,13 +356,18 @@ export default class StreetSystem extends System {
 
 		const people = this.systemManager.getSystem(PeopleSystem);
 
+		this.isTraffic = isDriven(Menu.mode, people.storyTime);
+		const broken = !this.isTraffic;
+
+		setTrafficShare(getTrafficShare(Menu.mode, isPhone()));
+
 		this.wait -= step;
 
 		if (this.wait <= 0) {
 			this.wait = LookEvery;
 
 			if (visible) {
-				this.look(x, z, scale, people.storyTime >= DAY || nobodyAlive());
+				this.look(x, z, scale, broken);
 			} else {
 				this.near = [];
 			}
@@ -361,8 +381,6 @@ export default class StreetSystem extends System {
 			this.load();
 		}
 
-		// with nobody alive nobody drives: the vehicles stand where they were left (#499)
-		const broken = people.storyTime >= DAY || nobodyAlive();
 		const {collision} = this.systemManager.getSystem(ControlsSystem);
 		// what the traffic stops for: who is on the same bridge, or below it as well
 		const deck = collision?.getDeckHeight(x, z, y) ?? null;
@@ -379,7 +397,7 @@ export default class StreetSystem extends System {
 
 		this.cars = [];
 		this.motorcycles = [];
-		this.isTraffic = !broken;
+		this.ridden = [];
 
 		const [before, beforeUp] = [this.shown, this.shownUp];
 		// on bridges, and on the ground: neither is in the way of the other
@@ -456,7 +474,8 @@ export default class StreetSystem extends System {
 			if (!broken && lane.length > 0 && lane.road.kerb === undefined && !lane.road.highway) {
 				const isUp = !!lane.road.isBridge;
 
-				drive(lane, step, scale, isUp === (deck !== null) ? onFoot : null, !this.systemManager.getSystem(ControlsSystem).ride, isUp ? beforeUp : before);
+				drive(lane, step, scale, isUp === (deck !== null) ? onFoot : null, !this.systemManager.getSystem(ControlsSystem).ride, isUp ? beforeUp : before,
+					(px, pz) => this.isInPicture(px, pz, scale));
 			}
 
 			for (const vehicle of lane.vehicles) {
@@ -499,6 +518,7 @@ export default class StreetSystem extends System {
 				} else if (this.ridersReady) {
 					put(`${isNear ? 'ridden' : 'far'}${vehicle.kind}`, at.x, at.z, at.heading, lift);
 					put(`${isNear ? 'rider' : 'riderFar'}${vehicle.rider % Riders.length}`, at.x, at.z, at.heading, lift);
+					this.ridden.push({...at, scale, y: (heights.getHeightGlobalInterpolated(at.x, at.z, true) ?? 0) + lift});
 				}
 			}
 		}
