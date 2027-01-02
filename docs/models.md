@@ -38,6 +38,20 @@
 | `wire` | 電線 | `styles/taiwan/lowpoly/street/wire.glb` |
 | `suspension_tower` | 吊橋橋塔（#1160，照橋寬和高度拉伸） | `styles/modern/realistic/street/suspension_tower.glb` |
 | `steel_cable` | 吊橋的主纜、吊索、斜纜：一段鋼纜拉長 | `styles/modern/realistic/street/steel_cable.glb` |
+| `concreteBarrier` | 國道混凝土護欄，一格 4 公尺（#1440） | `styles/modern/realistic/highway/concrete_barrier.glb` |
+| `concreteBarrierEnd` | 它的端頭 | `styles/modern/realistic/highway/concrete_barrier_end.glb` |
+| `steelGuardrail` | 國道平面路段外側的鋼板護欄，一格 4 公尺 | `styles/modern/realistic/highway/steel_guardrail.glb` |
+| `steelGuardrailEnd` | 它的端頭（起點那頭由遊戲鏡射） | `styles/modern/realistic/highway/steel_guardrail_end.glb` |
+| `gantryLeg` | 跨路門架的柱子 | `styles/modern/realistic/highway/gantry_leg.glb` |
+| `gantryBay` | 門架的橫梁，一格 2 公尺 | `styles/modern/realistic/highway/gantry_bay.glb` |
+| `signCantilever` | 單邊懸臂的牌架 | `styles/modern/realistic/highway/sign_cantilever.glb` |
+| `signGreenLarge` | 綠底大牌（字由遊戲畫） | `styles/modern/realistic/highway/sign_green_large.glb` |
+| `signGreenMedium` | 綠底中牌（出口前 2 公里，懸臂） | `styles/modern/realistic/highway/sign_green_medium.glb` |
+| `signGreenExit` | 出口小牌 | `styles/modern/realistic/highway/sign_green_exit.glb` |
+| `kilometrePlate` | 里程牌 | `styles/modern/realistic/highway/kilometre_plate.glb` |
+| `speedPlate` | 速限圓牌 | `styles/modern/realistic/highway/speed_plate.glb` |
+| `highwayLamp` | 國道高桿燈，單臂 | `styles/modern/realistic/highway/highway_lamp.glb` |
+| `highwayLampDouble` | 國道高桿燈，雙臂 | `styles/modern/realistic/highway/highway_lamp_double.glb` |
 | `trainHead` | 電車車頭（#1327，沿線列車 `?train`） | `styles/modern/realistic/vehicles/rail/metro_head.glb` |
 | `trainMiddle` | 電車中間節 | `styles/modern/realistic/vehicles/rail/metro_middle.glb` |
 | `trainGangway` | 兩節之間的連通道 | `styles/modern/realistic/vehicles/rail/metro_gangway.glb` |

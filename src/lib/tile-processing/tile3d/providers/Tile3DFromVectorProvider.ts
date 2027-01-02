@@ -149,6 +149,9 @@ export default class Tile3DFromVectorProvider implements FeatureProvider<Tile3DF
 			map.getRoadBridges({...mapped, rules: this.params.roadBridges, materialNumbers: MaterialNumbers, markMotorways: true}) : null;
 		const footbridges = this.params.footbridges ? map.getFootbridges({...mapped, rules: this.params.footbridges}) : null;
 		const bridges = mergeTypedArrays(Float32Array, [roadBridges, footbridges].filter(Boolean).map(({pieces}) => pieces));
+		// Where the barriers and shoulders of a freeway go is worked out with the tiles around (#1440)
+		const motorways = this.params.roadBridges?.motorways ?
+			map.getMotorways({...mapped, isRaised: line => roadBridges.isRaised(line)}).pieces : null;
 		const toGround = (lines: VectorPolyline[]): VectorPolyline[] => {
 			const low = footbridges ? lines.filter(line => !footbridges.isRaised(line)) : lines;
 
@@ -515,6 +518,7 @@ export default class Tile3DFromVectorProvider implements FeatureProvider<Tile3DF
 		}
 
 		collection.bridges = bridges;
+		collection.motorways = motorways;
 
 		return collection;
 	}

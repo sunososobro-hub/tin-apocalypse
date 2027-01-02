@@ -11,6 +11,7 @@
 | `textures/surfaces`、`buildings` | 自己畫（meshmoor `tools/surfaces/`）或 meshmoor 材質；本次在空資料夾重跑過，都產得出來 | 自己的／CC0 | 可 |
 | `models/`、`models.json`、`houseParts.json`，以及執行時從 models.jovenven.com 抓的模型、貼圖 | meshmoor | CC0 | 可 |
 | `placeholders.json` | 由上面的貼圖產生 | 同原圖 | 可 |
+| `highways.json` | OpenStreetMap（官方 API，2027-01-02）：國道的出口名稱、編號、通往哪裡、速限和位置，`tools/highways/` 整理。里程由出口編號推算 | ODbL 1.0，© OpenStreetMap contributors；標示同地圖的那一行 | 可，附標示 |
 | `images/favicon.png` | 本專案換過 | 自己的 | 可 |
 | `colors.json`、其他程式 | Streets GL 與本專案 | MIT（`LICENSE` 保留） | 可，附聲明 |
 | `partmoor/` | 自家；內含 nipplejs 1.0.4；`water` 的 `clearWaterNodes` 移植自 Cozywater（聲明在 `partmoor/NOTICE`） | MIT | 可，附聲明 |
@@ -137,6 +138,8 @@ AWS 開放資料 `elevation-tiles-prod`（<https://registry.opendata.aws/terrain
 首頁招牌的字：Yuji Boku（SIL OFL 1.1，Copyright 2021 The Yuji Project Authors），打包時由 `tools/title.js` 抽出 `title` 用到的字的外框。
 
 招牌上的字：Noto Sans CJK TC Black 的外框（SIL OFL 1.1），`tools/sign_glyphs.py` 轉成 `tools/built/signGlyphs.json`。
+
+國道牌上的字：Noto Sans CJK TC Bold 的外框（SIL OFL 1.1），`tools/highways/glyphs.py` 只挑用到的字，轉成 `src/resources/highwayGlyphs.json`。
 
 ### 自拍的去背（#1405）
 

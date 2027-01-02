@@ -52,6 +52,17 @@
     - 數值在 `config.json` 的 `bridges.foot.hung`：`inset` 塔離橋頭多遠（佔全長）、`sag` 主纜垂多深（佔兩塔距離，至少 `leastSag` 公尺）、`low` 最低點離橋面、`fall` 斜纜一公尺降多少、`every` 吊索間隔、`main`／`hanger` 粗細（半徑）
     - 吊橋不立橋墩。塔柱擋人，橋面走得過去
 
+## 國道（#1440）
+
+國道和匝道的平順橋面、路肩、護欄線由 Mapmoor 算（`getMotorways`、`getMotorwayEdgesInSteps`，那邊的 `docs/motorways.md`），要改規則改那邊。遊戲端全台同一套，數值在 `config.json` 的 `highways`；網址 `?highways=0` 整組關掉，橋變回一般的橋。圖 `docs/shots/1440-highways.jpg`
+
+- `three/bridges.ts` 接起圖磚、畫橋面和路肩（`highwayShoulders.ts`）、把護欄做成牆（人和車過不去，匝道口是開的），結果放在 `context.highways`。國道的橋不畫細鐵欄杆
+- `three/highwayThings.ts` 畫護欄、門架、牌、高桿燈：meshmoor 的 `highway/`，同一種合批、三級遠近，國道附近才下載。擺在哪在 `lib/scenery/highwayStands.ts`：平面路段外側鋼板、中央和橋上混凝土；出口前 1 公里（路太寬就改懸臂）是跨路門架，2 公里和 500 公尺是懸臂，出口牌在分流的尖端，里程和速限在右護欄外。上面有橋、或找不到路邊的就不放
+- 路肩和護欄邊不長草木（`highwayClearing.ts`）
+- **牌子上的字**：近的牌才有，最多 24 塊。跟店面招牌一樣是字型的外框做成的形狀（`lib/scenery/highwayLetters.ts`，貼上去在 `three/highwayWords.ts`），不是貼圖，放大不糊。寫什麼在 `lib/scenery/highwaySigns.ts`；用到新字要跑 `python3 tools/highways/glyphs.py`
+- **資料** `src/resources/highways.json`（壓縮後約 44 KB，附近有國道才抓）：9 條國道雙向的出口名稱、編號、通往哪裡、速限，都是 OSM 的。沒有名稱的出口不放牌，不編。里程是算的：出口編號就是它在第幾公里，用附近雙向的出口校正，誤差約半公里。更新：`node tools/highways/fetch.mjs <資料夾>`（OSM 官方 API，約 430 次小請求，慢慢抓）再 `node tools/highways/build.mjs <資料夾>`
+- **高桿燈**在離匝道 `lampReach` 公尺內，每 `lampEvery` 公尺一支。跟街上的路燈同一個開關（停電，#584），所以現在不亮；`lampsBurn` 改 `true` 就只有國道亮，網址 `&highwaylamps=1` 先看
+
 ## 日本富士山一帶（#668）
 
 到 mapmoor 切：`map` 流程，`area` 選 `japan`（範圍在那邊的 `tools/map/japan.json`），只存進 R2、不換 `v/map.json`（台灣不受影響）。切完把它印的 `stored:` 檔名填進 `Config.FujiMapFile`。網站的範圍寫在 `src/lib/tile-processing/vector/providers/fuji.ts`，改範圍兩邊一起改。高度用 Terrain Tiles。

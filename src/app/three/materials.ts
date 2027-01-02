@@ -1188,6 +1188,24 @@ export default class MapMaterials {
 		return material;
 	}
 
+	/** Of the shoulders of freeways (#1440): plain asphalt as on the road, and the line along it. They lie on the road and the land */
+	public createShoulder(): {pavement: any; paint: any} {
+		const create = (offset: number, draw: (at: any, id: any, up: any) => Surface): any => {
+			const material = new THREE.MeshStandardNodeMaterial();
+			const id = varying(attribute('road', 'float')).round();
+
+			material.polygonOffset = true;
+			material.polygonOffsetFactor = material.polygonOffsetUnits = offset;
+			setSurface(material, () => draw(
+				positionWorld.xz.add(this.view.patternOffset).toVar(), id, varying(attribute('normal', 'vec3')).normalize().toVar()
+			), MaterialScale.ground);
+
+			return material;
+		};
+
+		return {pavement: create(-2, (at, id, up) => this.getRoad(at, id, up, positionWorld.xz, up.xz.div(up.y.max(0.1)).negate())), paint: create(-4, (at, id, up) => this.getPaint(at, id, up))};
+	}
+
 	/** White paint, whole and clean (#203): only a little darker where wheels go over it */
 	private getPaint(at: any, id: any, up: any): Surface {
 		const wear = groundNoise(at.div(0.9).add(21)).mul(0.6).add(groundNoise(at.div(0.12).add(57)).mul(0.4)).toVar();

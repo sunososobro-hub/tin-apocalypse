@@ -58,7 +58,8 @@ export class Tile3DFeaturesToBuffersConverter {
 			seaWalls: collection.seaWalls ?? null,
 			ledges: collection.ledges ?? null,
 			stairs: collection.stairs ?? null,
-			bridges: collection.bridges ?? null
+			bridges: collection.bridges ?? null,
+			motorways: collection.motorways ?? null
 		};
 	}
 

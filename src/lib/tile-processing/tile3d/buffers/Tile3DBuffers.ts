@@ -101,6 +101,8 @@ export default interface Tile3DBuffers {
 	stairs?: Float32Array | null;
 	/** See mapmoor's bridges.d.ts */
 	bridges: Float32Array | null;
+	/** See mapmoor's motorways.d.ts */
+	motorways?: Float32Array | null;
 	/** See `fittings.ts`. On the page only: they come after the tile */
 	fittings?: Promise<TileFittings | null>;
 }

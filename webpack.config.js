@@ -139,6 +139,9 @@ module.exports = (env, argv) => ([{
 				{from: './src/resources/train', to: path.resolve(__dirname, 'build/train')},
 				// landmarks beside it (#1356): only asked for near them; index.json is in the program
 				{from: './src/resources/landmarks', to: path.resolve(__dirname, 'build/landmarks'), filter: file => file.endsWith('.gz')},
+				// names, numbers and places of the signs of the freeways, asked for near one (#1440)
+				{from: './src/resources/highways.json', to: path.resolve(__dirname, 'build/highways.json')},
+				{from: './src/resources/highwayGlyphs.json', to: path.resolve(__dirname, 'build/highwayGlyphs.json')},
 				// the town borders of 「猜地點」 (#1100): only asked for in that mode
 				{from: './src/resources/taiwanTowns.json', to: path.resolve(__dirname, 'build/guess/taiwanTowns.json')},
 				{from: './src/resources/reserved', to: path.resolve(__dirname, 'build/reserved')},

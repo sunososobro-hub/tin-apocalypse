@@ -157,6 +157,8 @@ export default class Tile extends Object3D {
 	public stairs: Float32Array = null;
 	/** See mapmoor's bridges.d.ts */
 	public bridges: Float32Array = null;
+	/** See mapmoor's motorways.d.ts; null or empty without a freeway */
+	public motorways: Float32Array = null;
 	/** What hangs on the plain blocks, see `tile3d/fittings.ts`; null where nothing does, and until it is worked out */
 	public fittings: TileFittings = null;
 	public readonly buildingVisibilityMap: Map<number, boolean> = new Map();
@@ -224,6 +226,7 @@ export default class Tile extends Object3D {
 		this.ledges = buffers.ledges ?? null;
 		this.stairs = buffers.stairs ?? null;
 		this.bridges = buffers.bridges;
+		this.motorways = buffers.motorways ?? null;
 		buffers.fittings?.then(fittings => this.fittings = fittings);
 
 		this.extrudedMesh = new TileExtrudedMesh(buffers.extruded);

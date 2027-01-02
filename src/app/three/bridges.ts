@@ -7,6 +7,7 @@ import Config from "~/app/Config";
 import MathUtils from "~/lib/math/MathUtils";
 import getMapmoor, {onMapmoor} from "~/lib/mapmoor";
 import type {BridgeRules, BridgeSegment, DeckIndex} from "../../../mapmoor/bridges";
+import type {MotorwayEdges} from "../../../mapmoor/motorways";
 import clearDecks, {Underpass} from "~/app/world/train/clearDecks";
 import hangDeck, {HungModels, HungShape, loadHungModels} from "~/app/three/suspension";
 import {getFootbridgeRules, getRoadBridgeRules} from "~/app/world/bridgeRules";
@@ -17,6 +18,8 @@ import config from "~/resources/config.json";
 import {Dressed, getOwnDecks, getPlace, LineLandmark, LineLandmarks} from "~/lib/scenery/landmarks";
 import {MaterialNumbers} from "~/lib/tile-processing/tile3d/materialNumbers";
 import {DeckLift, FootSlab as FootSlabSize, RoadSlab} from "~/app/three/deckSizes";
+import addShoulders, {ShoulderShape} from "~/app/three/highwayShoulders";
+import {ProjectedTextures} from "~/lib/tile-processing/tile3d/textures";
 
 // Decks, railings and piers of the bridges (#686). Built here and not with the tiles: a bridge runs over many of them.
 // Which roads and paths have one is said in the tiles; that and how high the decks are is mapmoor's (docs/bridges.md there). The switches are
@@ -26,6 +29,14 @@ import {DeckLift, FootSlab as FootSlabSize, RoadSlab} from "~/app/three/deckSize
 const Within = 1500;
 /** The same of the railings: most of the triangles, and further away less than a pixel */
 const RailsWithin = 600;
+/** The barriers and shoulders of freeways (#1440): further out their decks are as the map has them, with no railing that could be seen */
+const HighwaysWithin = 1800;
+/** Meters of concrete beyond the pavement of a freeway on a bridge, which goes below its barrier (mapmoor's `edge`) */
+const BarrierFoot = 0.08;
+/** Meters the pavement of a shoulder goes below the edge of the road beside it: no light comes through between them */
+const Seam = 0.06;
+/** So high that nobody gets over a barrier of a freeway. Meters */
+const BarrierWall = 0.95;
 /** Meters the camera goes until that is looked at again */
 const Stride = 200;
 /** Decks made between two looks at the time */
@@ -104,6 +115,7 @@ const getStreets = (tiles: Tile[]): DeckIndex => getMapmoor().createDeckIndex({s
 export default function createBridges(context: ThreeContext): ThreePart {
 	const roadRules = getRoadBridgeRules(location.search);
 	const footRules = getFootbridgeRules(location.search);
+	const highwayRules = roadRules?.motorways ?? null;
 
 	if (!roadRules && !footRules) {
 		return {};
@@ -120,6 +132,7 @@ export default function createBridges(context: ThreeContext): ThreePart {
 	let signature = '';
 	let shape = '';
 	let roadMaterial: any = null;
+	let shoulderMaterials: {pavement: any; paint: any} = null;
 	let wait = 0;
 	let isListening = false;
 	/** A city has too many decks for one frame */
@@ -180,10 +193,11 @@ export default function createBridges(context: ThreeContext): ThreePart {
 	 * @param camera beyond `Within` from there only the decks are made
 	 */
 	const build = function *(
-		segments: BridgeSegment[], dressed: Set<BridgeSegment>, scale: number, camera: {x: number; z: number}, streets: DeckIndex, getGround: (x: number, z: number) => number | null
+		segments: BridgeSegment[], dressed: Set<BridgeSegment>, scale: number, camera: {x: number; z: number}, streets: DeckIndex,
+		getGround: (x: number, z: number) => number | null, edges: MotorwayEdges | null
 	): Generator<void> {
 		const collision = systemManager.getSystem(ControlsSystem).collision;
-		const {createDeckIndex, getBridgeMarks, getDeckEdge, getDeckWalk, getHungDecks, getParapetSpans, getRailSpan} = getMapmoor();
+		const {createDeckIndex, getBridgeMarks, getDeckEdge, getDeckOuterEdge, getDeckWalk, getHungDecks, getParapetSpans, getRailSpan} = getMapmoor();
 		const marks = getBridgeMarks();
 		const decks = createDeckIndex({segments, scale});
 		const origin = {x: segments[0]?.ax ?? 0, z: segments[0]?.az ?? 0};
@@ -395,6 +409,8 @@ export default function createBridges(context: ThreeContext): ThreePart {
 			const [right, left] = [getEnds(1, 0, 0), getEnds(-1, 0, 0)];
 			const outer: number[][][] = [];
 			const isPlain = !dressed.has(segment);
+			// Its barriers come with the edges of the freeways
+			const isFreeway = edges && (segment.flags & (marks.motorway | marks.motorwayLink)) > 0 && isNear(middleX, middleZ, HighwaysWithin - 200);
 
 			addQuad(road, [left[0], right[0], right[1], left[1]],
 				[[paint.maxU, u0 / 12], [paint.minU, u0 / 12], [paint.minU, u1 / 12], [paint.maxU, u1 / 12]]);
@@ -404,6 +420,23 @@ export default function createBridges(context: ThreeContext): ThreePart {
 				const inner = side === 1 ? right : left;
 				const wide = getDeckWalk(segment, side);
 				let edge = inner;
+
+				if (isFreeway) {
+					const [pavement, rim] = [0, BarrierFoot * scale].map(more => getDeckOuterEdge(segment, side, more).map(([dx, dz], i) => (
+						i ? at(bx + dx, yb, bz + dz) : at(ax + dx, ya, az + dz)
+					)));
+
+					if (side === 1 ? segment.shoulderRight : segment.shoulderLeft) {
+						const below = getEnds(side, -Seam * scale, -Seam * scale / 4);
+
+						// seen from above on either side
+						addQuad(road, side === 1 ? [below[0], pavement[0], pavement[1], below[1]] : [pavement[0], below[0], below[1], pavement[1]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+						road.kinds.push(...new Array<number>(6).fill(ProjectedTextures.Asphalt));
+					}
+
+					addQuad(stone, [pavement[0], rim[0], rim[1], pavement[1]], [[u0, 0], [u0, BarrierFoot], [u1, BarrierFoot], [u1, 0]]);
+					edge = rim;
+				}
 
 				if (wide > 0) {
 					const kerb = getEnds(side, 0, marks.kerbHeight * scale);
@@ -424,13 +457,13 @@ export default function createBridges(context: ThreeContext): ThreePart {
 					addQuad(stone, [low[0], low[1], edge[1], edge[0]], [[u0, 0], [u1, 0], [u1, deepB], [u0, deepA]]);
 				}
 
-				if (isNear(middleX, middleZ, RailsWithin)) {
+				if (!isFreeway && isNear(middleX, middleZ, RailsWithin)) {
 					addRailing(segment, side, edge, isWet, stone, Parapet, isPlain);
 				}
 			}
 
 			if (isPlain && isDetailed && !isSolid) {
-				const wide = half * 2 / scale;
+				const wide = Math.hypot(outer[0][0][0] - outer[1][0][0], outer[0][0][2] - outer[1][0][2]) / scale;
 
 				addQuad(stone, [outer[1][0], outer[1][1], outer[0][1], outer[0][0]], [[u0, 0], [u1, 0], [u1, wide], [u0, wide]]);
 			}
@@ -464,6 +497,22 @@ export default function createBridges(context: ThreeContext): ThreePart {
 			if (i % Many === Many - 1) {
 				yield;
 			}
+		}
+
+		const shoulder: ShoulderShape = {pavement: [], paint: []};
+
+		if (edges) {
+			yield* addShoulders(shoulder, edges.shoulders, {
+				scale, lift: Lift * scale, origin, getGround, isNear: (x, z) => isNear(x, z, RailsWithin)
+			});
+
+			for (const {points, kind} of edges.barriers) {
+				const top = (kind === 'bridge' ? RailHeight : BarrierWall) * scale;
+
+				points.slice(1).forEach((point, i) => addWall(points[i], point, top));
+			}
+
+			yield;
 		}
 
 		const hung: HungShape = {positions: shapes.hung.positions, uvs: shapes.hung.uvs, colors: []};
@@ -544,6 +593,12 @@ export default function createBridges(context: ThreeContext): ThreePart {
 			addMesh(road, roadMaterial, false, road.kinds);
 		}
 
+		for (const [name, positions] of Object.entries(shoulder) as [keyof ShoulderShape, number[]][]) {
+			shoulderMaterials ??= context.materials.createShoulder();
+			addMesh({positions, uvs: new Array<number>(positions.length / 3 * 2).fill(0), size: 1}, shoulderMaterials[name], false,
+				new Array<number>(positions.length / 3).fill(name === 'paint' ? ProjectedTextures.RoadPaint : ProjectedTextures.Asphalt));
+		}
+
 		// all at once in the place of the old ones
 		const before = [...group.children];
 
@@ -551,6 +606,7 @@ export default function createBridges(context: ThreeContext): ThreePart {
 		meshes.forEach(mesh => group.add(mesh));
 		before.forEach((mesh: any) => mesh.geometry.dispose());
 		index = decks;
+		context.highways = edges && {edges, decks, scale, version: (context.highways?.version ?? 0) + 1};
 		walls.forEach(wall => collision.solids.splice(collision.solids.indexOf(wall), 1));
 		walls = [];
 
@@ -584,6 +640,8 @@ export default function createBridges(context: ThreeContext): ThreePart {
 			}
 
 			const loaded = [...systemManager.getSystem(TileSystem).tiles.values()].filter(tile => tile.extrudedMesh);
+			const freeways = highwayRules ? loaded.filter(({motorways, position}) => motorways?.length &&
+				Math.hypot(position.x + Config.TileSize / 2 - camera.x, position.z + Config.TileSize / 2 - camera.z) < HighwaysWithin * scale) : [];
 			const over = loaded.filter(tile => tile.bridges?.length);
 			const terrain = systemManager.getSystem(TerrainSystem);
 			const pieces = over.map(tile => ({x: tile.position.x, z: tile.position.z, pieces: tile.bridges}));
@@ -594,10 +652,10 @@ export default function createBridges(context: ThreeContext): ThreePart {
 			const missing = pieces.flatMap(tile => getMapmoor().getBridgePlacesBeyond(tile, scale)).filter(place => !isLoaded(...place)).length;
 			const cell = [camera.x, camera.z].map(v => Math.round(v / scale / Stride)).join();
 			const own = getOwn(camera);
-			const now = over.map(tile => tile.localId).join() + ` ${missing} ${cell}` +
+			const now = over.map(tile => tile.localId).join() + ` ${freeways.map(tile => tile.localId).join()} ${missing} ${cell}` +
 				` ${own.map(({name}) => `${name}${Dressed.has(name)}`).join()} ${terrain.areaLoaders.height0.loadedCount} ${terrain.areaLoaders.height1.loadedCount} ${context.underpass?.version() ?? 0}`;
 
-			if (now === signature || !over.length && !own.length && !index.segments.length) {
+			if (now === signature || !over.length && !freeways.length && !own.length && !index.segments.length && !context.highways) {
 				return;
 			}
 
@@ -613,7 +671,7 @@ export default function createBridges(context: ThreeContext): ThreePart {
 			isBusy = true;
 			context.work.add(function *(): Generator<void> {
 				try {
-					const {buildBridgeDecksInSteps, getBridgeMarks, getLanePaint} = getMapmoor();
+					const {buildBridgeDecksInSteps, getBridgeMarks, getLanePaint, getMotorwayEdgesInSteps} = getMapmoor();
 					const dressed: Set<BridgeSegment> = new Set();
 					const marks = getBridgeMarks();
 					const ownDecks = own.flatMap(landmark => {
@@ -631,8 +689,17 @@ export default function createBridges(context: ThreeContext): ThreePart {
 					const clear = (decks: BridgeSegment[], under: Underpass, {slope}: BridgeRules): BridgeSegment[] => under ?
 						[...clearDecks(decks.filter(deck => !isOwn.has(deck)), under, slope, scale, getBridgeMarks()), ...decks.filter(deck => isOwn.has(deck))] :
 						decks;
-					const segments = roadRules ?
+					let segments = roadRules ?
 						clear(yield* buildBridgeDecksInSteps({...options, rules: roadRules}), overRoad, roadRules) : [];
+
+					let edges: MotorwayEdges = null;
+
+					if (freeways.length) {
+						edges = yield* getMotorwayEdgesInSteps({
+							tiles: freeways.map(tile => ({x: tile.position.x, z: tile.position.z, pieces: tile.motorways})), getGround, decks: segments, scale
+						});
+						segments = edges.decks;
+					}
 
 					if (footRules) {
 						segments.push(...clear(yield* buildBridgeDecksInSteps({...options, rules: footRules, foot: footRules}), overFoot, footRules));
@@ -641,11 +708,11 @@ export default function createBridges(context: ThreeContext): ThreePart {
 					// Heights come in for all the map around, and mostly nothing changes here
 					const sum = `${cell} ${dressed.size} ` + segments.reduce(
 						(all, s) => (all * 31 + s.ax + s.az + s.ay * 7 + s.by * 11 + s.groundA * 13 + s.groundB * 17) % 1e9, segments.length
-					);
+					) + ` ${edges?.barriers.reduce((all, {points}) => points.reduce((sum, [x, y, z]) => (sum * 31 + x + y * 7 + z) % 1e9, all), 1) ?? ''}`;
 
 					if (sum !== shape) {
 						shape = sum;
-						yield* build(segments, dressed, scale, camera, getStreets(streets), getGround);
+						yield* build(segments, dressed, scale, camera, getStreets(streets), getGround, edges);
 					}
 				} finally {
 					isBusy = false;
