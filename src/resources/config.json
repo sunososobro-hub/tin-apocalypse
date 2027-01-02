@@ -197,6 +197,10 @@
 		"land": {"weak": 256, "medium": 512, "computer": 512},
 		"paving": {"weak": 256, "medium": 256, "computer": 512}
 	},
+	"phonePixels": {
+		"medium": {"max": 0.85, "blindMax": 0.75},
+		"weak": {"max": 0.75, "blindMax": 0.75}
+	},
 	"closeGround": {
 		"soil": {
 			"on": true,

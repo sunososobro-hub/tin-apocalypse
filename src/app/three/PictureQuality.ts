@@ -5,6 +5,7 @@ import startRecord from "~/app/startRecord";
 import SettingsContainer from "~/app/settings/SettingsContainer";
 import {setTimingQuality} from "~/app/three/timing";
 import {Beat, getFreeTime} from "~/app/framePace";
+import {createPhonePixels, FixedPixels} from "~/app/three/phonePixels";
 
 /** How much of the picture is drawn. Every number here can change in the middle of the game without new shaders */
 export interface PictureLevel {
@@ -105,8 +106,10 @@ export default class PictureQuality {
 	private readonly listeners: Listener[] = [];
 	private readonly quality: ReturnType<typeof Partmoor.createQuality>;
 	private index: number = 0;
-	private readonly levels: PictureLevel[] = getLevels(device);
-	private current: PictureLevel = this.levels[0];
+	private readonly levels: PictureLevel[];
+	/** Phones only: more pixels than the level has while there is time for them (#1464). The levels go up and down as they did */
+	private readonly sharp: ReturnType<typeof createPhonePixels>;
+	private current: PictureLevel;
 	private spared: Spared = null;
 	private startedAt: number = null;
 	private busyAt: number = 0;
@@ -120,7 +123,14 @@ export default class PictureQuality {
 	private readonly forget: () => void;
 
 	/** @param getLoad of the last seconds: tells whether the page or the graphics card is slow */
-	public constructor(settings: SettingsContainer, storage?: Storage, private readonly getLoad: () => Load = (): Load => ({code: 0, card: null})) {
+	public constructor(
+		settings: SettingsContainer, storage?: Storage, private readonly getLoad: () => Load = (): Load => ({code: 0, card: null}),
+		of: DeviceClass = device
+	) {
+		this.levels = getLevels(of);
+		this.current = this.levels[0];
+		// after starts that never got into the game (#593) nothing is added either
+		this.sharp = startRecord.isLight ? null : createPhonePixels(of, this.current.pixels);
 		this.forget = (): void => {
 			try {
 				(storage ?? localStorage).removeItem(StorageKey);
@@ -130,11 +140,11 @@ export default class PictureQuality {
 		};
 		this.quality = Partmoor.createQuality({
 			maxLevel: this.levels.length - 1,
-			start: Limits[device].firstQuality,
+			start: Limits[of].firstQuality,
 			storageKey: forgetOthers(StorageKey, storage),
 			// a new version may be faster or slower: found out anew (#598)
 			version: typeof COMMIT_SHA === 'string' ? COMMIT_SHA.slice(0, 7) : '',
-			load: this.getLoad,
+			load: (): Load => this.withoutSharp(this.getLoad()),
 			...(storage && {storage}),
 			apply: (index, _, spared) => this.set(index, spared)
 		});
@@ -153,7 +163,10 @@ export default class PictureQuality {
 					this.quality.resumeAuto();
 				}
 			} else {
+				// what the player picks is what is drawn
+				this.sharp?.reset();
 				this.quality.force(+statusValue);
+				setTimingQuality(this.label);
 			}
 		}, true);
 	}
@@ -162,12 +175,31 @@ export default class PictureQuality {
 		return this.current;
 	}
 
+	/** Pixels along each side that are drawn, of what the screen would get */
+	public get pixels(): number {
+		if (this.sharp && FixedPixels !== null) {
+			return FixedPixels;
+		}
+
+		// while it is being made it already sets the first level
+		return this.sharp && this.quality?.auto !== false ? this.sharp.pixels : this.current.pixels;
+	}
+
+	/** The load as it would be with the pixels of the level, so that the levels go up and down as if nothing had been added */
+	private withoutSharp(load: Load): Load {
+		const share = (this.current.pixels / this.pixels) ** 2;
+
+		return share < 1 && load.card !== null ? {code: load.code, card: load.card * share} : load;
+	}
+
 	/** Its name and who chose it, for the frame meter */
 	public get label(): string {
 		// while it is being made it already sets the first level
 		const more = {code: '，程式不減', card: '，畫面不減'}[this.spared] ?? '';
 
-		return `${this.level.name}（${this.quality?.auto === false ? '手動' : `自動${more}`}）`;
+		const sharper = this.pixels > this.level.pixels ? `，解析度 ${this.pixels}` : '';
+
+		return `${this.level.name}（${this.quality?.auto === false ? '手動' : `自動${more}`}）${sharper}`;
 	}
 
 	/** Calls at once, and again with every change. `index` 0 is the best, 3 the lightest */
@@ -210,11 +242,23 @@ export default class PictureQuality {
 		}
 
 		// It counts the frames that would have been drawn without the limit: the same picture for the same device as before, and a way back up
-		this.owed += limit.gap / getFreeTime(limit.gap, this.load, limit.beat);
+		this.owed += limit.gap / getFreeTime(limit.gap, this.withoutSharp(this.load), limit.beat);
 
 		for (; this.owed >= 1; --this.owed) {
 			this.quality.tick(now);
 		}
+
+		this.sharpen(now, limit.gap, limit.beat ?? Beat, isBusy);
+	}
+
+	private sharpen(now: number, gap: number, beat: number, isBusy: boolean): void {
+		if (!this.sharp || !this.quality.auto || !this.sharp.tick(now, {gap, beat, ...this.load, skip: isBusy})) {
+			return;
+		}
+
+		// the levels settle anew: a try that comes late takes back the pixels, not a level
+		this.quality.resumeAuto();
+		setTimingQuality(this.label);
 	}
 
 	/**
@@ -243,6 +287,7 @@ export default class PictureQuality {
 		this.spared = spared;
 
 		this.current = this.mix();
+		this.sharp?.setBase(this.current.pixels);
 		setTimingQuality(this.label);
 		// the menu of the gear says which level is in use (partmoor#152)
 		gameHud.picture = this.current.name;

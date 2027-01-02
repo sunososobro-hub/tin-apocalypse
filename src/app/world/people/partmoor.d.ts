@@ -874,6 +874,23 @@ declare const Partmoor: {
 	sendChangedNumbers(backend: any): boolean;
 	keepShaders(renderer: any): (() => number) | null;
 	buildShadersBeside(renderer: any): boolean;
+	createResolution(options: {
+		base?: number;
+		max?: number;
+		blindMax?: number;
+		step?: number;
+		upAfter?: number;
+		downAfter?: number;
+		room?: number;
+		full?: number;
+		busy?: number;
+		tries?: number;
+	}): {
+		readonly pixels: number;
+		setBase(base: number): void;
+		reset(): void;
+		tick(ms: number, frame: {gap: number; beat: number; code: number; card: number | null; skip?: boolean}): -1 | 0 | 1;
+	};
 	createQuality(options: {
 		maxLevel: number;
 		start?: number;
